@@ -250,17 +250,22 @@ def compute_player_intelligence(
     half_life_days: float | None = None,
     window_label: str = "career",
     roles_override: pd.DataFrame | None = None,
+    features_override: ExtractedPlayerFeatures | None = None,
     db_path: Path | None = None,
 ) -> EngineAResult:
     """Run full Engine A pipeline: behavioral roles -> EB skill shrinkage -> 0-100 ratings & uncertainty."""
-    features: ExtractedPlayerFeatures = extract_player_features(
-        competition=competition,
-        season_from=season_from,
-        season_to=season_to,
-        cutoff_date=cutoff_date,
-        window_days=window_days,
-        half_life_days=half_life_days,
-        db_path=db_path,
+    features: ExtractedPlayerFeatures = (
+        features_override
+        if features_override is not None
+        else extract_player_features(
+            competition=competition,
+            season_from=season_from,
+            season_to=season_to,
+            cutoff_date=cutoff_date,
+            window_days=window_days,
+            half_life_days=half_life_days,
+            db_path=db_path,
+        )
     )
     roles_df = roles_override if roles_override is not None else classify_roles(features, competition=competition)
     if roles_df.empty:
