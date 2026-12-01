@@ -1,0 +1,21 @@
+# Raw & generated data snapshots (reproducible via scripts)
+data/raw/
+data/interim/
+data/processed/
+*.duckdb
+*.duckdb.wal
+*.parquet
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+dist/
+build/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.env
