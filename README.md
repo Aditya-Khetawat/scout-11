@@ -23,6 +23,12 @@ Local-first IPL & T20 cricket scouting, player valuation, auction intelligence, 
   - SMAT/T20I → IPL translation & logistic/IPW selection-bias analysis (`analysis.py`)
   - Statistical translation models & chronological expanding-window backtesting (`models.py`, `backtest.py`)
   - Research report & figures in [docs/research/cross_league_translation.md](docs/research/cross_league_translation.md).
+- **Engine B2 — Future Performance Projection** (`src/scout11/engine_b2/`):
+  - Pre-season candidate dataset & opportunity/experience cohorts (`dataset.py`)
+  - Layer A two-stage opportunity forecasting: appearance probability + conditional workload (`opportunity.py`)
+  - Layer B conditional rate-skill 6-model ladder with experience-split parsimonious rookie shrinkage & conformal intervals (`skill_models.py`)
+  - Layer C Monte Carlo uncertainty propagation (`projections.py`) & expanding-window backtesting (`backtest.py`)
+  - Research report & figures in [docs/research/future_performance_projection.md](docs/research/future_performance_projection.md).
 
 ## Data Sources & Attribution
 - **Ball-by-ball & People Register**: [Cricsheet](https://cricsheet.org/) (licensed under [ODC-By](https://cricsheet.org/about/)).
@@ -44,7 +50,10 @@ python scripts/run_pipeline.py --engine player-intelligence --competition ipl --
 # 4. Run Engine B1 (Cross-League Translation & Backtest)
 python scripts/run_pipeline.py --engine cross-league
 
-# 5. Run tests & statistical validation
+# 5. Run Engine B2 (Future Performance Projection & Backtest)
+python scripts/run_pipeline.py --engine future-projection
+
+# 6. Run tests & statistical validation
 python -m pytest -v
 python scripts/validate_engine_a.py
 ```

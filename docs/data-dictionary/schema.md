@@ -82,4 +82,27 @@ Loaded from `data/raw/outside_edge/` when available:
 - **Grain**: `(target_metric, model_name, slice_type, slice_value)`.
 - **Key columns**: `n_predictions`, `mae`, `rmse`, `pearson_r`, `spearman_rho`, `coverage_80`, `coverage_90`, `model_version`.
 
+## Engine B2 Output Tables (`data/processed/*.parquet` + `scout11.duckdb` views)
+
+### `player_season_forecast_features`
+- **Grain**: `(player_id, target_season)` across IPL seasons `2018`–`2026` (`18,300` candidate rows). Strictly computed at `cutoff_date` (`day_before(first_match_of_season_t)`) with zero future target leakage.
+- **Key columns**: `cutoff_date`, `eligibility_cohort` (`active_ipl_pool` / `cross_league_prospect_pool`), `bat_experience_group`, `bowl_experience_group`, `pre_cutoff_discipline`, `pre_cutoff_bat_role`, `pre_cutoff_bowl_role`, `last_season_ipl_xi`, `ipl_xi_12m`, `ipl_xi_24m`, `days_since_last_ipl`, `sma_xi_24m`, `t20i_xi_24m`, `ipl_balls_faced`, `ipl_legal_balls_bowled`, `sma_*`, `t20i_*`, Engine A EB estimates (`ipl_ea_*`, `sma_ea_*`, `t20i_ea_*`) & posterior SDs (`181` columns total), `model_version`.
+
+### `opportunity_predictions`
+- **Grain**: `(player_id, target_season, target_name, model_name)` (`58,676` OOS rows across `2019`–`2026`).
+- **Key columns**: `cutoff_date`, `eligibility_cohort`, `bat_experience_group`, `pre_cutoff_discipline`, `target_name` (`appeared_in_ipl`, `xi_matches`, `balls_faced`, `overs_bowled`, `overs_bowled_if_bowler`, `avg_entry_pos`), `conditioning_scope`, `model_name`, `actual`, `predicted`, `pred_ci_lower_80`, `pred_ci_upper_80`, `pred_ci_lower_90`, `pred_ci_upper_90`, `prior_ipl_xi`, `model_version`.
+
+### `conditional_skill_predictions`
+- **Grain**: `(player_id, target_season, target_name, model_name)` (`46,818` OOS rows across `2019`–`2026`, strictly trained and evaluated on non-zero minimum sample balls).
+- **Key columns**: `cutoff_date`, `discipline`, `experience_group`, `pre_cutoff_role`, `pre_cutoff_discipline`, `prior_ipl_balls`, `prior_sma_balls`, `prior_t20i_balls`, `actual_target_balls`, `actual`, `predicted`, `pred_ci_lower_80`, `pred_ci_upper_80`, `pred_ci_lower_90`, `pred_ci_upper_90`, `model_version`.
+
+### `player_season_projections`
+- **Grain**: `(player_id, target_season)` (`17,487` candidate rows across `2019`–`2026`).
+- **Key columns**: `prob_appear_{mean,p10,p90}`, `cond_xi_{mean,p10,p90}`, `cond_balls_{mean,p10,p90}`, `cond_overs_{mean,p10,p90}`, `cond_bat_sr_diff_{mean,p10,p90}`, `cond_bat_bnd_{mean,p10,p90}`, `cond_bowl_econ_saved_{mean,p10,p90}`, `cond_bowl_wkt_rate_{mean,p10,p90}`, Monte Carlo impact columns `cond_bat_runs_above_avg_*`, `uncond_bat_runs_above_avg_*`, `cond_bowl_runs_saved_*`, `uncond_bowl_runs_saved_*`, selected model names, `model_version`.
+
+### `projection_validation`
+- **Grain**: `(layer, target_name, conditioning_scope, slice_type, slice_value, model_name)` (`2,075` metric rows).
+- **Key columns**: `n_predictions`, `mae`, `rmse`, `brier_score`, `log_loss`, `roc_auc`, `spearman_rho`, `pearson_r`, `coverage_80`, `coverage_90`, `model_version`.
+
+
 
