@@ -17,12 +17,23 @@ from scout11.engine_a import (
     compute_player_intelligence,
     get_season_cutoff_dates,
 )
+from scout11.engine_b1 import (
+    analyze_selection_bias,
+    build_player_competition_overlap,
+    build_temporal_snapshots,
+    compute_cross_league_translation,
+    extract_target_ipl_season_outcomes,
+    generate_engine_b1_figures,
+    run_chronological_backtest,
+    summarize_overlap,
+)
 from scout11.ingestion.cricsheet import download_all_sources, run_ingestion
 from scout11.metrics.baselines import compute_batting_baselines, compute_bowling_baselines
 from scout11.warehouse.duckdb_store import (
     build_duckdb_warehouse,
     run_data_quality_checks,
     write_engine_a_outputs,
+    write_engine_b1_outputs,
 )
 
 
@@ -253,11 +264,87 @@ def _run_player_intelligence(args: argparse.Namespace, db_path: Path) -> None:
         )
 
 
+def _run_cross_league(args: argparse.Namespace, db_path: Path) -> None:
+    print("\n[SCOUT//11] Running Engine B1 (Cross-League Translation & Overlap Research)")
+    overlap_df = build_player_competition_overlap(cutoff_date=args.cutoff_date, db_path=db_path)
+    ov_summary = summarize_overlap(overlap_df)
+    print("\n[SCOUT//11] Canonical Player Overlap Summary:")
+    print(json.dumps(ov_summary, indent=2))
+
+    print("\n[SCOUT//11] Building temporal pre-season snapshots...")
+    all_seasons = args.backtest_seasons or ["2018", "2019", "2020", "2021", "2022", "2023", "2024", "2025", "2026"]
+    snapshots_df = build_temporal_snapshots(target_seasons=all_seasons, db_path=db_path)
+    outcomes_df = extract_target_ipl_season_outcomes(target_seasons=all_seasons, db_path=db_path)
+
+    print("[SCOUT//11] Running selection-bias and descriptive cross-league translation analysis...")
+    sel_res, bat_ipw, bowl_ipw = analyze_selection_bias(overlap_df=overlap_df, db_path=db_path)
+    trans_df, pair_frames = compute_cross_league_translation(
+        overlap_df=overlap_df,
+        selection_res=sel_res,
+        ipw_weights_bat=bat_ipw,
+        ipw_weights_bowl=bowl_ipw,
+        db_path=db_path,
+    )
+
+    eval_seasons = [s for s in all_seasons if s > all_seasons[0]]
+    print(f"[SCOUT//11] Running chronological expanding-window backtest across: {', '.join(eval_seasons)}")
+    preds_df, val_df = run_chronological_backtest(
+        snapshots=snapshots_df,
+        outcomes=outcomes_df,
+        eval_seasons=eval_seasons,
+        db_path=db_path,
+    )
+
+    if not args.no_save:
+        written = write_engine_b1_outputs(
+            tables={
+                "player_competition_overlap": overlap_df,
+                "player_competition_snapshots": snapshots_df,
+                "cross_league_translation": trans_df,
+                "cross_league_predictions": preds_df,
+                "cross_league_validation": val_df,
+            },
+            db_path=db_path,
+        )
+        for name, path in written.items():
+            print(f"  wrote {name}: {path}")
+
+        fig_paths = generate_engine_b1_figures(
+            overlap_df=overlap_df,
+            translation_df=trans_df,
+            pair_frames=pair_frames,
+            selection_res=sel_res,
+            validation_df=val_df,
+        )
+        for name, path in fig_paths.items():
+            print(f"  wrote figure {name}: {path}")
+
+    if not val_df.empty:
+        print("\n[SCOUT//11] Chronological Validation Summary (Overall & Rookie Scouting Focus):")
+        sub = val_df[val_df["slice_type"].isin(["overall", "scouting_focus"])]
+        print(
+            sub[
+                [
+                    "target_metric",
+                    "slice_value",
+                    "model_name",
+                    "n_predictions",
+                    "mae",
+                    "rmse",
+                    "spearman_rho",
+                    "pearson_r",
+                    "coverage_80",
+                    "coverage_90",
+                ]
+            ].to_string(index=False)
+        )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run SCOUT//11 data pipeline and analytical engines.")
     parser.add_argument(
         "--engine",
-        choices=["foundation", "player-intelligence", "all"],
+        choices=["foundation", "player-intelligence", "cross-league", "all"],
         default="foundation",
         help="Pipeline stage to execute.",
     )
@@ -280,6 +367,7 @@ def main() -> None:
     parser.add_argument("--min-sample", type=int, default=120, help="Minimum balls threshold for leaderboard printout.")
     parser.add_argument("--player-id", default=None, help="Inspect a specific player_id or name substring.")
     parser.add_argument("--history-seasons", nargs="+", default=None, help="Seasons to include in player_rating_history.")
+    parser.add_argument("--backtest-seasons", nargs="+", default=None, help="Ordered seasons for Engine B1 snapshots & backtesting.")
     parser.add_argument("--half-life-days", type=float, default=365.0, help="Half-life in days for recency-weighted form.")
     parser.add_argument("--recency-weighted", action="store_true", help="Use exponential recency weighting on main Engine A snapshot.")
     parser.add_argument("--no-save", action="store_true", help="Run Engine A without overwriting Parquet/DuckDB outputs.")
@@ -295,6 +383,8 @@ def main() -> None:
             return
     if args.engine in ("player-intelligence", "all"):
         _run_player_intelligence(args, db_path)
+    if args.engine in ("cross-league", "all"):
+        _run_cross_league(args, db_path)
 
 
 if __name__ == "__main__":
