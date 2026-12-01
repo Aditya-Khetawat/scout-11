@@ -29,6 +29,12 @@ Local-first IPL & T20 cricket scouting, player valuation, auction intelligence, 
   - Layer B conditional rate-skill 6-model ladder with experience-split parsimonious rookie shrinkage & conformal intervals (`skill_models.py`)
   - Layer C Monte Carlo uncertainty propagation (`projections.py`) & expanding-window backtesting (`backtest.py`)
   - Research report & figures in [docs/research/future_performance_projection.md](docs/research/future_performance_projection.md).
+- **Engine B3 — Player Valuation & Auction Economics** (`src/scout11/engine_b3/`):
+  - Auction standardization, homonym-guarded identity resolution, CPI normalization & empirical runs-per-win (`audit.py`)
+  - Role-specific replacement benchmarks & ex-ante Monte Carlo RAR decomposition (`contribution.py`)
+  - Price-free WAR, Contribution Index & uniform macro shadow-price conversion with sensitivity matrix (`valuation.py`)
+  - Independent `SOLD`-only log-price models (`model_price_gbr`, `model_price_ridge`), `UNSOLD` selection checks & hidden-talent backtesting (`market_model.py`, `backtest.py`)
+  - Research report & figures in [docs/research/player_valuation_and_auction_economics.md](docs/research/player_valuation_and_auction_economics.md).
 
 ## Data Sources & Attribution
 - **Ball-by-ball & People Register**: [Cricsheet](https://cricsheet.org/) (licensed under [ODC-By](https://cricsheet.org/about/)).
@@ -53,7 +59,10 @@ python scripts/run_pipeline.py --engine cross-league
 # 5. Run Engine B2 (Future Performance Projection & Backtest)
 python scripts/run_pipeline.py --engine future-projection
 
-# 6. Run tests & statistical validation
+# 6. Run Engine B3 (Player Valuation & Auction Economics)
+python scripts/run_pipeline.py --engine valuation
+
+# 7. Run tests & statistical validation
 python -m pytest -v
 python scripts/validate_engine_a.py
 ```
