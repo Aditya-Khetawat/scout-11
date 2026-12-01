@@ -1,0 +1,41 @@
+# SCOUT//11
+
+Local-first IPL & T20 cricket scouting, player valuation, auction intelligence, and franchise decision-support workbench.
+
+## Principles
+- **Free-first & local-first**: Runs completely locally on DuckDB + Parquet using open-source data.
+- **No conflation of concepts**: Separates historical performance, estimated underlying ability, future projection, intrinsic value, auction price, and franchise-specific marginal value.
+- **Chronological discipline**: Strict cutoff rules and explicit uncertainty/sample-size reporting.
+
+## Implemented Modules
+- **Data Foundation** (`src/scout11/ingestion/`, `src/scout11/warehouse/`): Reproducible Cricsheet + auction reference ingestion with SHA-256 provenance manifest, canonical `player_id` resolution, and DuckDB analytical views (`scout11.duckdb`).
+- **Baseline Metrics** (`src/scout11/metrics/baselines.py`): Phase-adjusted runs above average and runs saved vs. season-phase benchmarks.
+- **Engine A — Player Intelligence** (`src/scout11/engine_a/`):
+  - Behavioral multi-attribute role classification (`roles.py`)
+  - Context-adjusted delivery residuals & consistency features (`features.py`)
+  - Role-stratified Beta-Binomial & Normal-Normal DerSimonian-Laird Empirical Bayes shrinkage (`shrinkage.py`)
+  - Reference-normalized `0–100` ratings, 90% credible intervals, and reliability tiers (`ratings.py`)
+  - Leakage-safe chronological history & recency-weighted form (`history.py`)
+  - Methodology details in [docs/methodology/engine_a.md](docs/methodology/engine_a.md) and table schemas in [docs/data-dictionary/schema.md](docs/data-dictionary/schema.md).
+
+## Data Sources & Attribution
+- **Ball-by-ball & People Register**: [Cricsheet](https://cricsheet.org/) (licensed under [ODC-By](https://cricsheet.org/about/)).
+- **Historical Auction & Retention Reference**: [outside-edge/ipl_auction](https://github.com/outside-edge/ipl_auction) (cross-checked and provenance-tracked).
+
+## Quickstart
+```bash
+# 1. Run foundation ingestion & DuckDB build
+python scripts/run_pipeline.py --engine foundation --competitions ipl sma t20s_male
+
+# 2. Run Engine A (Player Intelligence) on IPL and/or SMAT
+python scripts/run_pipeline.py --engine player-intelligence --competition ipl --min-sample 120
+python scripts/run_pipeline.py --engine player-intelligence --competition sma --min-sample 120
+
+# 3. Inspect a specific player or historical cutoff
+python scripts/run_pipeline.py --engine player-intelligence --competition ipl --player-id "RM Patidar" --no-save
+python scripts/run_pipeline.py --engine player-intelligence --competition ipl --cutoff-date 2024-05-26 --no-save
+
+# 4. Run tests & statistical validation
+python -m pytest -v
+python scripts/validate_engine_a.py
+```
