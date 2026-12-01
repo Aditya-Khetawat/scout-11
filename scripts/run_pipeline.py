@@ -27,6 +27,7 @@ from scout11.engine_b1 import (
     run_chronological_backtest,
     summarize_overlap,
 )
+from scout11.engine_b2 import generate_engine_b2_figures, run_engine_b2
 from scout11.ingestion.cricsheet import download_all_sources, run_ingestion
 from scout11.metrics.baselines import compute_batting_baselines, compute_bowling_baselines
 from scout11.warehouse.duckdb_store import (
@@ -34,6 +35,7 @@ from scout11.warehouse.duckdb_store import (
     run_data_quality_checks,
     write_engine_a_outputs,
     write_engine_b1_outputs,
+    write_engine_b2_outputs,
 )
 
 
@@ -340,11 +342,89 @@ def _run_cross_league(args: argparse.Namespace, db_path: Path) -> None:
         )
 
 
+def _run_future_projection(args: argparse.Namespace, db_path: Path) -> None:
+    print("\n[SCOUT//11] Running Engine B2 (Future Performance Projection)")
+    all_seasons = args.backtest_seasons or ["2018", "2019", "2020", "2021", "2022", "2023", "2024", "2025", "2026"]
+    eval_seasons = [s for s in all_seasons if s > all_seasons[0]]
+
+    res = run_engine_b2(target_seasons=all_seasons, eval_seasons=eval_seasons, db_path=db_path)
+
+    if not args.no_save:
+        written = write_engine_b2_outputs(
+            tables={
+                "player_season_forecast_features": res.forecast_features,
+                "opportunity_predictions": res.opportunity_predictions,
+                "conditional_skill_predictions": res.skill_predictions,
+                "player_season_projections": res.projections,
+                "projection_validation": res.validation,
+            },
+            db_path=db_path,
+        )
+        for name, path in written.items():
+            print(f"  wrote {name}: {path}")
+
+        fig_paths = generate_engine_b2_figures(res)
+        for name, path in fig_paths.items():
+            print(f"  wrote figure {name}: {path}")
+
+    print("\n[SCOUT//11] Selected Best Models (Overall Out-of-Sample):")
+    for (layer, tgt), m_name in sorted(res.selected_models.items()):
+        print(f"  {layer:28s} | {tgt:26s} -> {m_name}")
+
+    if not res.validation.empty:
+        print("\n[SCOUT//11] Layer A Opportunity Validation (Overall & Cohort):")
+        va = res.validation[
+            (res.validation["layer"] == "layer_a_opportunity")
+            & (res.validation["slice_type"].isin(["overall", "eligibility_cohort"]))
+        ]
+        print(
+            va[
+                [
+                    "target_name",
+                    "slice_value",
+                    "model_name",
+                    "n_predictions",
+                    "mae",
+                    "brier_score",
+                    "roc_auc",
+                    "spearman_rho",
+                    "coverage_80",
+                    "coverage_90",
+                ]
+            ].to_string(index=False)
+        )
+
+        print("\n[SCOUT//11] Layer B Conditional Skill Validation (Overall & Rookies):")
+        vb = res.validation[
+            (res.validation["layer"] == "layer_b_conditional_skill")
+            & (res.validation["target_name"].isin(["bat_sr_diff", "bat_boundary_rate", "bowl_econ_saved", "bowl_wicket_rate"]))
+            & (
+                ((res.validation["slice_type"] == "overall") & (res.validation["slice_value"] == "all"))
+                | ((res.validation["slice_type"] == "experience_group") & (res.validation["slice_value"] == "no_ipl_with_other_t20"))
+            )
+        ]
+        print(
+            vb[
+                [
+                    "target_name",
+                    "slice_value",
+                    "model_name",
+                    "n_predictions",
+                    "mae",
+                    "rmse",
+                    "spearman_rho",
+                    "coverage_80",
+                    "coverage_90",
+                ]
+            ].to_string(index=False)
+        )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run SCOUT//11 data pipeline and analytical engines.")
     parser.add_argument(
         "--engine",
-        choices=["foundation", "player-intelligence", "cross-league", "all"],
+        choices=["foundation", "player-intelligence", "cross-league", "future-projection", "all"],
         default="foundation",
         help="Pipeline stage to execute.",
     )
@@ -385,6 +465,8 @@ def main() -> None:
         _run_player_intelligence(args, db_path)
     if args.engine in ("cross-league", "all"):
         _run_cross_league(args, db_path)
+    if args.engine in ("future-projection", "all"):
+        _run_future_projection(args, db_path)
 
 
 if __name__ == "__main__":

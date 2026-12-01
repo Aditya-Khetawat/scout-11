@@ -34,6 +34,14 @@ ENGINE_B1_PARQUET_TABLES = (
     "cross_league_validation",
 )
 
+ENGINE_B2_PARQUET_TABLES = (
+    "player_season_forecast_features",
+    "opportunity_predictions",
+    "conditional_skill_predictions",
+    "player_season_projections",
+    "projection_validation",
+)
+
 
 def build_duckdb_warehouse(
     processed_dir: Path | None = None,
@@ -48,7 +56,7 @@ def build_duckdb_warehouse(
 
     con = duckdb.connect(str(target_db))
     try:
-        for table in (*CORE_PARQUET_TABLES, *ENGINE_A_PARQUET_TABLES, *ENGINE_B1_PARQUET_TABLES):
+        for table in (*CORE_PARQUET_TABLES, *ENGINE_A_PARQUET_TABLES, *ENGINE_B1_PARQUET_TABLES, *ENGINE_B2_PARQUET_TABLES):
             pq_path = p_dir / f"{table}.parquet"
             if pq_path.exists():
                 escaped = str(pq_path).replace("'", "''")
@@ -215,13 +223,31 @@ def write_engine_b1_outputs(
     db_path: Path | None = None,
 ) -> dict[str, Path]:
     """Persist Engine B1 Parquet outputs and refresh corresponding DuckDB views."""
+    return _write_engine_parquet_views(tables, ENGINE_B1_PARQUET_TABLES, processed_dir, db_path)
+
+
+def write_engine_b2_outputs(
+    tables: dict[str, pd.DataFrame],
+    processed_dir: Path | None = None,
+    db_path: Path | None = None,
+) -> dict[str, Path]:
+    """Persist Engine B2 Parquet outputs and refresh corresponding DuckDB views without overwriting A/B1."""
+    return _write_engine_parquet_views(tables, ENGINE_B2_PARQUET_TABLES, processed_dir, db_path)
+
+
+def _write_engine_parquet_views(
+    tables: dict[str, pd.DataFrame],
+    allowed_tables: tuple[str, ...],
+    processed_dir: Path | None = None,
+    db_path: Path | None = None,
+) -> dict[str, Path]:
     p_dir = processed_dir or PROCESSED_DIR
     p_dir.mkdir(parents=True, exist_ok=True)
     target_db = db_path or (p_dir / "scout11.duckdb")
 
     written: dict[str, Path] = {}
     for table_name, df in tables.items():
-        if table_name not in ENGINE_B1_PARQUET_TABLES or df.empty:
+        if table_name not in allowed_tables or df.empty:
             continue
         pq_path = p_dir / f"{table_name}.parquet"
         df.to_parquet(pq_path, index=False)
