@@ -42,6 +42,16 @@ ENGINE_B2_PARQUET_TABLES = (
     "projection_validation",
 )
 
+ENGINE_B3_PARQUET_TABLES = (
+    "replacement_level_estimates",
+    "player_contribution_valuations",
+    "player_intrinsic_valuations",
+    "auction_price_training_data",
+    "auction_price_predictions",
+    "player_market_mispricing",
+    "valuation_validation",
+)
+
 
 def build_duckdb_warehouse(
     processed_dir: Path | None = None,
@@ -56,7 +66,7 @@ def build_duckdb_warehouse(
 
     con = duckdb.connect(str(target_db))
     try:
-        for table in (*CORE_PARQUET_TABLES, *ENGINE_A_PARQUET_TABLES, *ENGINE_B1_PARQUET_TABLES, *ENGINE_B2_PARQUET_TABLES):
+        for table in (*CORE_PARQUET_TABLES, *ENGINE_A_PARQUET_TABLES, *ENGINE_B1_PARQUET_TABLES, *ENGINE_B2_PARQUET_TABLES, *ENGINE_B3_PARQUET_TABLES):
             pq_path = p_dir / f"{table}.parquet"
             if pq_path.exists():
                 escaped = str(pq_path).replace("'", "''")
@@ -233,6 +243,15 @@ def write_engine_b2_outputs(
 ) -> dict[str, Path]:
     """Persist Engine B2 Parquet outputs and refresh corresponding DuckDB views without overwriting A/B1."""
     return _write_engine_parquet_views(tables, ENGINE_B2_PARQUET_TABLES, processed_dir, db_path)
+
+
+def write_engine_b3_outputs(
+    tables: dict[str, pd.DataFrame],
+    processed_dir: Path | None = None,
+    db_path: Path | None = None,
+) -> dict[str, Path]:
+    """Persist Engine B3 Parquet outputs and refresh corresponding DuckDB views without overwriting A/B1/B2."""
+    return _write_engine_parquet_views(tables, ENGINE_B3_PARQUET_TABLES, processed_dir, db_path)
 
 
 def _write_engine_parquet_views(

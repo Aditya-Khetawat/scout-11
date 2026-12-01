@@ -7,6 +7,8 @@ import json
 import sys
 from pathlib import Path
 
+import pandas as pd
+
 SRC_DIR = Path(__file__).resolve().parents[1] / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
@@ -28,6 +30,8 @@ from scout11.engine_b1 import (
     summarize_overlap,
 )
 from scout11.engine_b2 import generate_engine_b2_figures, run_engine_b2
+from scout11.engine_b3 import run_engine_b3
+from scout11.engine_b3.visuals import generate_engine_b3_figures
 from scout11.ingestion.cricsheet import download_all_sources, run_ingestion
 from scout11.metrics.baselines import compute_batting_baselines, compute_bowling_baselines
 from scout11.warehouse.duckdb_store import (
@@ -36,6 +40,7 @@ from scout11.warehouse.duckdb_store import (
     write_engine_a_outputs,
     write_engine_b1_outputs,
     write_engine_b2_outputs,
+    write_engine_b3_outputs,
 )
 
 
@@ -420,11 +425,44 @@ def _run_future_projection(args: argparse.Namespace, db_path: Path) -> None:
         )
 
 
+def _run_valuation(args: argparse.Namespace, db_path: Path) -> None:
+    print("\n[SCOUT//11] Running Engine B3 (Player Valuation & Auction Economics)")
+    eval_seasons = args.backtest_seasons or ["2019", "2020", "2021", "2022", "2023", "2024", "2025", "2026"]
+    tables = run_engine_b3(eval_seasons=eval_seasons, db_path=db_path)
+
+    if not args.no_save:
+        written = write_engine_b3_outputs(tables=tables, db_path=db_path)
+        for name, path in written.items():
+            print(f"  wrote {name}: {path} ({len(tables[name])} rows)")
+
+        fig_dir = Path(__file__).resolve().parents[1] / "docs" / "research" / "figures"
+        fig_paths = generate_engine_b3_figures(tables, output_dir=fig_dir)
+        for name, path in fig_paths.items():
+            print(f"  wrote figure {name}: {path}")
+
+    val_tbl = tables.get("valuation_validation", pd.DataFrame())
+    if not val_tbl.empty:
+        print("\n[SCOUT//11] Engine B3 Market Price & Selection Validation:")
+        mp = val_tbl[(val_tbl["layer"].isin(["layer_c_market_price", "layer_c_sale_selection"])) & (val_tbl["slice_type"] == "overall")]
+        if not mp.empty:
+            print(mp[["layer", "target_name", "model_name", "n_eval", "mae_log", "mae_price_lakh", "mdape", "spearman_rho", "coverage_80", "coverage_90"]].to_string(index=False))
+
+        print("\n[SCOUT//11] Hidden-Talent Top-10 Backtest Summary:")
+        ht = val_tbl[(val_tbl["layer"] == "layer_d_hidden_talent") & (val_tbl["slice_type"] == "overall") & (val_tbl["k"] == 10)]
+        if not ht.empty:
+            print(ht[["strategy", "n_picks", "precision_pos_rar", "precision_top25_rar", "mean_subsequent_rar", "mean_actual_price_2024_lakh", "rar_per_crore_paid"]].to_string(index=False))
+
+        print("\n[SCOUT//11] Assumption Sensitivity Summary:")
+        sens = val_tbl[val_tbl["layer"] == "layer_b_sensitivity"]
+        if not sens.empty:
+            print(sens[["slice_value", "n_player_seasons", "spearman_vs_baseline", "top20_seasonal_jaccard", "mean_abs_val_shift_2024_lakh"]].to_string(index=False))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run SCOUT//11 data pipeline and analytical engines.")
     parser.add_argument(
         "--engine",
-        choices=["foundation", "player-intelligence", "cross-league", "future-projection", "all"],
+        choices=["foundation", "player-intelligence", "cross-league", "future-projection", "valuation", "all"],
         default="foundation",
         help="Pipeline stage to execute.",
     )
@@ -467,6 +505,8 @@ def main() -> None:
         _run_cross_league(args, db_path)
     if args.engine in ("future-projection", "all"):
         _run_future_projection(args, db_path)
+    if args.engine in ("valuation", "all"):
+        _run_valuation(args, db_path)
 
 
 if __name__ == "__main__":
