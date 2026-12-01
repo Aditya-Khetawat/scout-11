@@ -60,3 +60,26 @@ Loaded from `data/raw/outside_edge/` when available:
 - **Grain**: `(player_id, competition, snapshot_season, cutoff_date, snapshot_type, rating_name)`
 - **Snapshot types**: `career_to_date`, `season_only`, `last_12m`, `last_24m`, `recency_weighted` (with explicit `half_life_days`). Every snapshot strictly enforces `match_date <= cutoff_date`.
 
+## Engine B1 Output Tables (`data/processed/*.parquet` + `scout11.duckdb` views)
+
+### `player_competition_overlap`
+- **Grain**: One row per canonical `player_id` (`6,583` players across `ipl`, `sma`, `t20s_male`).
+- **Key columns**: `has_ipl`, `has_sma`, `has_t20i`, `competitions_played`, per-competition `first_date`, `last_date`, `matches_xi`, `seasons`, `balls_batted`, `runs_scored`, `balls_bowled`, `wickets`, `t20i_full_member_flag`, `sma_before_ipl`, `t20i_before_ipl`, `pre_ipl_sma_bat_balls`, `pre_ipl_sma_bowl_balls`, `pre_ipl_t20i_bat_balls`, `pre_ipl_t20i_bowl_balls`, `sufficient_*` flags, `model_version`.
+
+### `player_competition_snapshots`
+- **Grain**: `(player_id, competition, target_season, cutoff_date)` where `cutoff_date` is strictly 1 day before the first match of IPL `target_season`.
+- **Key columns**: Raw/phase counts & rates, Engine A shrunk estimates (`ea_*`), uncertainty (`ea_*_sd`, `ea_*_w`), roles, `age_at_cutoff` (`unavailable_in_source`), `comp_tenure_years`, `career_tenure_years`, `model_version`.
+
+### `cross_league_translation`
+- **Grain**: `(source_competition, target_competition, discipline, metric_name, stratum_type, stratum_value)`.
+- **Key columns**: `n_players`, `source_mean`, `target_mean`, `mean_diff_ipl_minus_src`, `median_diff_ipl_minus_src`, `pearson_r`, `spearman_rho`, `ols_intercept`, `ols_slope`, `wls_slope`, `wls_slope_ci_low`, `wls_slope_ci_high`, `ipw_intercept`, `ipw_slope`, `model_version`.
+
+### `cross_league_predictions`
+- **Grain**: `(player_id, target_season, target_metric, model_name)`.
+- **Key columns**: `cutoff_date`, `pre_cutoff_role`, `ipl_experience_group`, `source_sample_bin`, `ipl_prior_balls`, `sma_balls`, `t20i_balls`, `target_balls`, `actual`, `predicted`, `pred_ci_lower_80`, `pred_ci_upper_80`, `pred_ci_lower_90`, `pred_ci_upper_90`, `model_version`.
+
+### `cross_league_validation`
+- **Grain**: `(target_metric, model_name, slice_type, slice_value)`.
+- **Key columns**: `n_predictions`, `mae`, `rmse`, `pearson_r`, `spearman_rho`, `coverage_80`, `coverage_90`, `model_version`.
+
+

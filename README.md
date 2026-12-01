@@ -17,6 +17,12 @@ Local-first IPL & T20 cricket scouting, player valuation, auction intelligence, 
   - Reference-normalized `0–100` ratings, 90% credible intervals, and reliability tiers (`ratings.py`)
   - Leakage-safe chronological history & recency-weighted form (`history.py`)
   - Methodology details in [docs/methodology/engine_a.md](docs/methodology/engine_a.md) and table schemas in [docs/data-dictionary/schema.md](docs/data-dictionary/schema.md).
+- **Engine B1 — Cross-League Translation & Overlap Research** (`src/scout11/engine_b1/`):
+  - Canonical competition overlap & pre-IPL transitions (`overlap.py`)
+  - Pre-season leakage-free temporal snapshots (`snapshots.py`)
+  - SMAT/T20I → IPL translation & logistic/IPW selection-bias analysis (`analysis.py`)
+  - Statistical translation models & chronological expanding-window backtesting (`models.py`, `backtest.py`)
+  - Research report & figures in [docs/research/cross_league_translation.md](docs/research/cross_league_translation.md).
 
 ## Data Sources & Attribution
 - **Ball-by-ball & People Register**: [Cricsheet](https://cricsheet.org/) (licensed under [ODC-By](https://cricsheet.org/about/)).
@@ -35,7 +41,10 @@ python scripts/run_pipeline.py --engine player-intelligence --competition sma --
 python scripts/run_pipeline.py --engine player-intelligence --competition ipl --player-id "RM Patidar" --no-save
 python scripts/run_pipeline.py --engine player-intelligence --competition ipl --cutoff-date 2024-05-26 --no-save
 
-# 4. Run tests & statistical validation
+# 4. Run Engine B1 (Cross-League Translation & Backtest)
+python scripts/run_pipeline.py --engine cross-league
+
+# 5. Run tests & statistical validation
 python -m pytest -v
 python scripts/validate_engine_a.py
 ```
