@@ -1,0 +1,136 @@
+{
+  "sources": {
+    "cricsheet_ipl": {
+      "attribution": "Cricsheet (https://cricsheet.org/)",
+      "bytes": 5214168,
+      "etag": null,
+      "last_modified": "Tue, 03 Nov 2026 18:10:30 GMT",
+      "license": "ODC-By",
+      "local_path": "C:\\Users\\Aditya Vardhan Kheta\\Desktop\\ipl\\data\\raw\\cricsheet\\ipl_json.zip",
+      "retrieved_at_utc": "2026-12-01T19:02:47.515977+00:00",
+      "sha256": "46ff2f5e41147510a55502e52ea8761b216a319974cad907d6ff2d8c2d4be495",
+      "source_key": "cricsheet_ipl",
+      "url": "https://cricsheet.org/downloads/ipl_json.zip"
+    },
+    "cricsheet_people": {
+      "attribution": "Cricsheet (https://cricsheet.org/)",
+      "bytes": 1204941,
+      "etag": null,
+      "last_modified": "Wed, 25 Nov 2026 21:24:56 GMT",
+      "license": "ODC-By",
+      "local_path": "C:\\Users\\Aditya Vardhan Kheta\\Desktop\\ipl\\data\\raw\\cricsheet\\people.csv",
+      "retrieved_at_utc": "2026-12-01T19:02:44.494425+00:00",
+      "sha256": "e4ff779d80a0aeed73ac9135cf05c45871b0bc43f39d6581eea0c8f887762924",
+      "source_key": "cricsheet_people",
+      "url": "https://cricsheet.org/register/people.csv"
+    },
+    "cricsheet_sma": {
+      "attribution": "Cricsheet (https://cricsheet.org/)",
+      "bytes": 3146662,
+      "etag": null,
+      "last_modified": "Wed, 25 Nov 2026 21:25:20 GMT",
+      "license": "ODC-By",
+      "local_path": "C:\\Users\\Aditya Vardhan Kheta\\Desktop\\ipl\\data\\raw\\cricsheet\\sma_json.zip",
+      "retrieved_at_utc": "2026-12-01T19:02:50.352602+00:00",
+      "sha256": "7f0eebbc81244f91ed1c609e9321b5d2f4965db56eb8e0096af0e38e6998c4be",
+      "source_key": "cricsheet_sma",
+      "url": "https://cricsheet.org/downloads/sma_json.zip"
+    },
+    "cricsheet_t20s_male": {
+      "attribution": "Cricsheet (https://cricsheet.org/)",
+      "bytes": 14670691,
+      "etag": null,
+      "last_modified": "Wed, 25 Nov 2026 21:26:56 GMT",
+      "license": "ODC-By",
+      "local_path": "C:\\Users\\Aditya Vardhan Kheta\\Desktop\\ipl\\data\\raw\\cricsheet\\t20s_male_json.zip",
+      "retrieved_at_utc": "2026-12-01T19:02:54.063308+00:00",
+      "sha256": "3f6bdcf0d1d5d98c483c4ded0775962ee7bbb768374a25ee8ddbf79efc03a39c",
+      "source_key": "cricsheet_t20s_male",
+      "url": "https://cricsheet.org/downloads/t20s_male_json.zip"
+    },
+    "outside_edge_auction_all_years.parquet": {
+      "attribution": "outside-edge/ipl_auction (https://github.com/outside-edge/ipl_auction)",
+      "bytes": 37539,
+      "etag": "W/\"e2e040dea93df91c3363993d54342a52d7ebbe0f29c45f2ff9844f052b6490a8\"",
+      "last_modified": null,
+      "license": "Open-source reference (verify repo LICENSE)",
+      "local_path": "C:\\Users\\Aditya Vardhan Kheta\\Desktop\\ipl\\data\\raw\\outside_edge\\auction_all_years.parquet",
+      "retrieved_at_utc": "2026-12-01T19:03:16.445016+00:00",
+      "sha256": "86b2ba933bc02d5479e629e7dfae1d07d1a8f5b442e89718bc4de9f077ea042d",
+      "source_key": "outside_edge_auction_all_years.parquet",
+      "url": "https://raw.githubusercontent.com/outside-edge/ipl_auction/master/data/acquisitions/auction_all_years.parquet"
+    },
+    "outside_edge_india_cpi.csv": {
+      "attribution": "outside-edge/ipl_auction (https://github.com/outside-edge/ipl_auction)",
+      "bytes": 548,
+      "etag": "W/\"7a799751f309be3705ef434efe09302c26e6822effe0f299fa616d624d0ebc16\"",
+      "last_modified": null,
+      "license": "Open-source reference (verify repo LICENSE)",
+      "local_path": "C:\\Users\\Aditya Vardhan Kheta\\Desktop\\ipl\\data\\raw\\outside_edge\\india_cpi.csv",
+      "retrieved_at_utc": "2026-12-01T19:05:07.815776+00:00",
+      "sha256": "c6194cf965fd670e1c4e5b24e004befd26d0f4428eee82a37c006c3be4c3e981",
+      "source_key": "outside_edge_india_cpi.csv",
+      "url": "https://raw.githubusercontent.com/outside-edge/ipl_auction/master/data/acquisitions/sources/india_cpi.csv"
+    },
+    "outside_edge_ipl_cricsheet_registry.csv": {
+      "attribution": "outside-edge/ipl_auction (https://github.com/outside-edge/ipl_auction)",
+      "bytes": 19010,
+      "etag": "W/\"52158a71479f29b0bb91fae7c3b34cb3459a9b620bf934cde505bd7be5911e9b\"",
+      "last_modified": null,
+      "license": "Open-source reference (verify repo LICENSE)",
+      "local_path": "C:\\Users\\Aditya Vardhan Kheta\\Desktop\\ipl\\data\\raw\\outside_edge\\ipl_cricsheet_registry.csv",
+      "retrieved_at_utc": "2026-12-01T19:05:30.014412+00:00",
+      "sha256": "4edded2f2350214eff8dcad3cd9b033ae0b308da8d1af72b43ed7cc3c9cc6c09",
+      "source_key": "outside_edge_ipl_cricsheet_registry.csv",
+      "url": "https://raw.githubusercontent.com/outside-edge/ipl_auction/master/data/analysis/joined/ipl_cricsheet_registry.csv"
+    },
+    "outside_edge_name_aliases.csv": {
+      "attribution": "outside-edge/ipl_auction (https://github.com/outside-edge/ipl_auction)",
+      "bytes": 7799,
+      "etag": "W/\"5a02323f1c01ff44721fff2033d4183f9eb8dc51fd1a9bda32ef2c1bc7906035\"",
+      "last_modified": null,
+      "license": "Open-source reference (verify repo LICENSE)",
+      "local_path": "C:\\Users\\Aditya Vardhan Kheta\\Desktop\\ipl\\data\\raw\\outside_edge\\name_aliases.csv",
+      "retrieved_at_utc": "2026-12-01T19:04:45.501058+00:00",
+      "sha256": "f899ad8e418f0e83545fa09da6a91b878bcbf2a8b3dae3b74c8e10f0d54ce69f",
+      "source_key": "outside_edge_name_aliases.csv",
+      "url": "https://raw.githubusercontent.com/outside-edge/ipl_auction/master/data/acquisitions/name_aliases.csv"
+    },
+    "outside_edge_non_auction_acquisitions.csv": {
+      "attribution": "outside-edge/ipl_auction (https://github.com/outside-edge/ipl_auction)",
+      "bytes": 6201,
+      "etag": "W/\"ca0f8eea9773d0f5d1ea06786dc15dd0982462a505d56c4cb60718f55abda213\"",
+      "last_modified": null,
+      "license": "Open-source reference (verify repo LICENSE)",
+      "local_path": "C:\\Users\\Aditya Vardhan Kheta\\Desktop\\ipl\\data\\raw\\outside_edge\\non_auction_acquisitions.csv",
+      "retrieved_at_utc": "2026-12-01T19:04:01.149057+00:00",
+      "sha256": "618489d902f05b1b530a9e096396a29354579e55174ebd715be36d5e83638485",
+      "source_key": "outside_edge_non_auction_acquisitions.csv",
+      "url": "https://raw.githubusercontent.com/outside-edge/ipl_auction/master/data/acquisitions/non_auction_acquisitions.csv"
+    },
+    "outside_edge_player_registry.csv": {
+      "attribution": "outside-edge/ipl_auction (https://github.com/outside-edge/ipl_auction)",
+      "bytes": 32000,
+      "etag": "W/\"c001bdc02dc28cb78a64f05493a00c373d185191557593a7da190ce8f8cf3b69\"",
+      "last_modified": null,
+      "license": "Open-source reference (verify repo LICENSE)",
+      "local_path": "C:\\Users\\Aditya Vardhan Kheta\\Desktop\\ipl\\data\\raw\\outside_edge\\player_registry.csv",
+      "retrieved_at_utc": "2026-12-01T19:04:23.541712+00:00",
+      "sha256": "e7b86dd5947cb53042cdb53a902b2c0482e436160fd8002cd562f1fec54232fa",
+      "source_key": "outside_edge_player_registry.csv",
+      "url": "https://raw.githubusercontent.com/outside-edge/ipl_auction/master/data/acquisitions/player_registry.csv"
+    },
+    "outside_edge_retained_players.csv": {
+      "attribution": "outside-edge/ipl_auction (https://github.com/outside-edge/ipl_auction)",
+      "bytes": 5572,
+      "etag": "W/\"b38aac27a419d3056c4f37f4c50391cacbf065e10a57cba5cf07ee8df660f688\"",
+      "last_modified": null,
+      "license": "Open-source reference (verify repo LICENSE)",
+      "local_path": "C:\\Users\\Aditya Vardhan Kheta\\Desktop\\ipl\\data\\raw\\outside_edge\\retained_players.csv",
+      "retrieved_at_utc": "2026-12-01T19:03:38.830967+00:00",
+      "sha256": "903d30a36e8a3945b657d9d3c61b3ec65259e940d58b05ce9b8a522df5fc5459",
+      "source_key": "outside_edge_retained_players.csv",
+      "url": "https://raw.githubusercontent.com/outside-edge/ipl_auction/master/data/acquisitions/retained_players.csv"
+    }
+  }
+}
