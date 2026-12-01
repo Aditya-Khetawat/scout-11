@@ -1,0 +1,301 @@
+"""CLI entrypoint for SCOUT//11 foundation ingestion and Engine A player intelligence."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+SRC_DIR = Path(__file__).resolve().parents[1] / "src"
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
+
+from scout11.config import COMPETITIONS, PROCESSED_DIR
+from scout11.engine_a import (
+    build_rating_history,
+    compute_player_intelligence,
+    get_season_cutoff_dates,
+)
+from scout11.ingestion.cricsheet import download_all_sources, run_ingestion
+from scout11.metrics.baselines import compute_batting_baselines, compute_bowling_baselines
+from scout11.warehouse.duckdb_store import (
+    build_duckdb_warehouse,
+    run_data_quality_checks,
+    write_engine_a_outputs,
+)
+
+
+def _run_foundation(args: argparse.Namespace) -> Path:
+    if args.download_only:
+        print(f"[SCOUT//11] Downloading sources for: {', '.join(args.competitions)}")
+        entries = download_all_sources(
+            competitions=args.competitions,
+            include_outside_edge=True,
+            force=args.force_download,
+        )
+        for k, entry in entries.items():
+            print(f"  cached {k}: {entry['bytes']} bytes (sha256={entry['sha256'][:12]}...)")
+        return PROCESSED_DIR / "scout11.duckdb"
+
+    print(f"[SCOUT//11] Running ingestion for: {', '.join(args.competitions)}")
+    parquet_paths = run_ingestion(
+        competitions=args.competitions,
+        force_download=args.force_download,
+        skip_download=args.skip_download,
+    )
+    for name, path in parquet_paths.items():
+        print(f"  wrote {name}: {path}")
+
+    db_path = build_duckdb_warehouse()
+    print(f"[SCOUT//11] Built DuckDB warehouse: {db_path}")
+
+    dq = run_data_quality_checks(db_path)
+    print("\n[SCOUT//11] Data Quality & Coverage Report:")
+    print(json.dumps(dq, indent=2, default=str))
+
+    if "ipl" in args.competitions:
+        print("\n[SCOUT//11] Top 10 IPL Batters (2023-2026, min 150 balls) by Phase-Adjusted Runs Above Avg:")
+        bat = compute_batting_baselines("ipl", min_balls=150, season_from="2023", db_path=db_path)
+        print(
+            bat[
+                [
+                    "player_name",
+                    "matches_batted",
+                    "balls_faced",
+                    "runs",
+                    "strike_rate",
+                    "runs_above_phase_avg",
+                    "sr_plus_phase_diff",
+                    "pp_sr",
+                    "mid_sr",
+                    "death_sr",
+                ]
+            ]
+            .head(10)
+            .to_string(index=False)
+        )
+
+        print("\n[SCOUT//11] Top 10 IPL Bowlers (2023-2026, min 150 balls) by Runs Saved vs Phase Avg:")
+        bowl = compute_bowling_baselines("ipl", min_balls=150, season_from="2023", db_path=db_path)
+        print(
+            bowl[
+                [
+                    "player_name",
+                    "matches_bowled",
+                    "overs",
+                    "wickets",
+                    "economy",
+                    "runs_saved_vs_phase_avg",
+                    "pp_econ",
+                    "mid_econ",
+                    "death_econ",
+                ]
+            ]
+            .head(10)
+            .to_string(index=False)
+        )
+    return db_path
+
+
+def _run_player_intelligence(args: argparse.Namespace, db_path: Path) -> None:
+    comp = args.competition
+    season_from = args.season or args.season_from
+    season_to = args.season or args.season_to
+    cutoff_date = args.cutoff_date
+    min_sample = args.min_sample
+
+    print(
+        f"\n[SCOUT//11] Running Engine A (Player Intelligence) | competition={comp} "
+        f"| season_from={season_from} | season_to={season_to} | cutoff_date={cutoff_date}"
+    )
+
+    res = compute_player_intelligence(
+        competition=comp,
+        season_from=season_from,
+        season_to=season_to,
+        cutoff_date=cutoff_date,
+        half_life_days=args.half_life_days if args.recency_weighted else None,
+        window_label="recency_weighted" if args.recency_weighted else ("season_only" if args.season else "career"),
+        db_path=db_path,
+    )
+
+    if args.history_seasons:
+        hist_seasons = args.history_seasons
+    else:
+        all_pairs = get_season_cutoff_dates(competition=comp, db_path=db_path)
+        hist_seasons = [s for s, _ in all_pairs[-6:]]
+
+    history_df = build_rating_history(
+        competition=comp,
+        cutoff_date=cutoff_date,
+        seasons=hist_seasons if not args.season else [args.season],
+        half_life_days=args.half_life_days,
+        include_windows_at_latest=True,
+        db_path=db_path,
+    )
+
+    if not args.no_save:
+        written = write_engine_a_outputs(
+            tables={
+                "player_roles": res.roles,
+                "player_skill_estimates": res.skill_estimates,
+                "player_ratings": res.ratings,
+                "player_rating_history": history_df,
+                "player_rating_uncertainty": res.uncertainty,
+            },
+            competition=comp,
+            db_path=db_path,
+        )
+        for name, path in written.items():
+            print(f"  wrote {name}: {path}")
+
+    print(f"  empirical_marginal_wicket_runs={res.marginal_wicket_runs:.2f} | resolved_cutoff={res.cutoff_date}")
+
+    if args.player_id:
+        pid = args.player_id
+        p_roles = res.roles[(res.roles["player_id"] == pid) | (res.roles["player_name"].str.contains(pid, case=False, na=False))]
+        if p_roles.empty:
+            print(f"\nNo player found matching '{pid}' in competition '{comp}'.")
+            return
+        matched_ids = p_roles["player_id"].tolist()
+        print("\n[SCOUT//11] Matched Player Roles:")
+        print(
+            p_roles[
+                [
+                    "player_id",
+                    "player_name",
+                    "discipline_profile",
+                    "primary_batting_role",
+                    "secondary_batting_role",
+                    "batting_role_confidence",
+                    "primary_bowling_role",
+                    "secondary_bowling_role",
+                    "bowling_role_confidence",
+                    "balls_faced",
+                    "legal_balls_bowled",
+                ]
+            ].to_string(index=False)
+        )
+        p_rat = res.ratings[res.ratings["player_id"].isin(matched_ids)]
+        print("\n[SCOUT//11] Player Ratings & Uncertainty:")
+        print(
+            p_rat[
+                [
+                    "player_name",
+                    "rating_name",
+                    "status",
+                    "rating_0_100",
+                    "rating_ci_lower_90",
+                    "rating_ci_upper_90",
+                    "role_percentile",
+                    "raw_estimate",
+                    "adjusted_estimate",
+                    "sample_size",
+                    "shrinkage_weight",
+                    "reliability_tier",
+                ]
+            ].to_string(index=False)
+        )
+        return
+
+    if not res.ratings.empty:
+        bat_top = res.ratings[
+            (res.ratings["rating_name"] == "batting_overall")
+            & (res.ratings["status"] == "ok")
+            & (res.ratings["sample_size"] >= min_sample)
+        ].sort_values("rating_0_100", ascending=False)
+        print(f"\n[SCOUT//11] Top 12 Batters ({comp}, min_balls={min_sample}) by Shrunk Overall Rating:")
+        print(
+            bat_top[
+                [
+                    "player_name",
+                    "primary_role",
+                    "rating_0_100",
+                    "rating_ci_lower_90",
+                    "rating_ci_upper_90",
+                    "role_percentile",
+                    "raw_estimate",
+                    "adjusted_estimate",
+                    "sample_size",
+                    "shrinkage_weight",
+                    "reliability_tier",
+                ]
+            ]
+            .head(12)
+            .to_string(index=False)
+        )
+
+        bowl_top = res.ratings[
+            (res.ratings["rating_name"] == "bowling_overall")
+            & (res.ratings["status"] == "ok")
+            & (res.ratings["sample_size"] >= min_sample)
+        ].sort_values("rating_0_100", ascending=False)
+        print(f"\n[SCOUT//11] Top 12 Bowlers ({comp}, min_balls={min_sample}) by Shrunk Overall Rating:")
+        print(
+            bowl_top[
+                [
+                    "player_name",
+                    "primary_role",
+                    "rating_0_100",
+                    "rating_ci_lower_90",
+                    "rating_ci_upper_90",
+                    "role_percentile",
+                    "raw_estimate",
+                    "adjusted_estimate",
+                    "sample_size",
+                    "shrinkage_weight",
+                    "reliability_tier",
+                ]
+            ]
+            .head(12)
+            .to_string(index=False)
+        )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Run SCOUT//11 data pipeline and analytical engines.")
+    parser.add_argument(
+        "--engine",
+        choices=["foundation", "player-intelligence", "all"],
+        default="foundation",
+        help="Pipeline stage to execute.",
+    )
+    parser.add_argument(
+        "--competitions",
+        nargs="+",
+        default=["ipl", "sma", "t20s_male"],
+        choices=sorted(COMPETITIONS.keys()),
+        help="Cricsheet competitions to download and ingest (foundation stage).",
+    )
+    parser.add_argument(
+        "--competition",
+        default="ipl",
+        help="Target competition scope for Engine A (e.g., ipl, sma, t20s_male, domestic_t20, all).",
+    )
+    parser.add_argument("--season", default=None, help="Filter Engine A to a single season.")
+    parser.add_argument("--season-from", default=None, help="Start season filter (inclusive).")
+    parser.add_argument("--season-to", default=None, help="End season filter (inclusive).")
+    parser.add_argument("--cutoff-date", default=None, help="Historical cutoff date (YYYY-MM-DD) to prevent future leakage.")
+    parser.add_argument("--min-sample", type=int, default=120, help="Minimum balls threshold for leaderboard printout.")
+    parser.add_argument("--player-id", default=None, help="Inspect a specific player_id or name substring.")
+    parser.add_argument("--history-seasons", nargs="+", default=None, help="Seasons to include in player_rating_history.")
+    parser.add_argument("--half-life-days", type=float, default=365.0, help="Half-life in days for recency-weighted form.")
+    parser.add_argument("--recency-weighted", action="store_true", help="Use exponential recency weighting on main Engine A snapshot.")
+    parser.add_argument("--no-save", action="store_true", help="Run Engine A without overwriting Parquet/DuckDB outputs.")
+    parser.add_argument("--force-download", action="store_true", help="Re-download raw sources even if already cached.")
+    parser.add_argument("--download-only", action="store_true", help="Only download raw data and exit.")
+    parser.add_argument("--skip-download", action="store_true", help="Skip downloading and process cached local raw files.")
+    args = parser.parse_args()
+
+    db_path = PROCESSED_DIR / "scout11.duckdb"
+    if args.engine in ("foundation", "all"):
+        db_path = _run_foundation(args)
+        if args.download_only:
+            return
+    if args.engine in ("player-intelligence", "all"):
+        _run_player_intelligence(args, db_path)
+
+
+if __name__ == "__main__":
+    main()
