@@ -13,7 +13,7 @@ SRC_DIR = Path(__file__).resolve().parents[1] / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from scout11.config import COMPETITIONS, PROCESSED_DIR
+from scout11.config import COMPETITIONS, PROCESSED_DIR, RAW_DIR
 from scout11.engine_a import (
     build_rating_history,
     compute_player_intelligence,
@@ -32,11 +32,16 @@ from scout11.engine_b1 import (
 from scout11.engine_b2 import generate_engine_b2_figures, run_engine_b2
 from scout11.engine_b3 import run_engine_b3
 from scout11.engine_b3.visuals import generate_engine_b3_figures
+from scout11.ingestion.auction_recovery import (
+    download_official_auction_sources,
+    normalize_official_auction_data,
+)
 from scout11.ingestion.cricsheet import download_all_sources, run_ingestion
 from scout11.metrics.baselines import compute_batting_baselines, compute_bowling_baselines
 from scout11.warehouse.duckdb_store import (
     build_duckdb_warehouse,
     run_data_quality_checks,
+    write_auction_recovery_outputs,
     write_engine_a_outputs,
     write_engine_b1_outputs,
     write_engine_b2_outputs,
@@ -425,8 +430,71 @@ def _run_future_projection(args: argparse.Namespace, db_path: Path) -> None:
         )
 
 
+def _run_recover_auctions(args: argparse.Namespace, db_path: Path) -> None:
+    print("\n[SCOUT//11] Recovering & Normalizing Official IPL Auction Sources (2024-2026)")
+    if not args.skip_download:
+        # Cached files are reused automatically unless --force-download is specified
+        download_official_auction_sources(
+            seasons=(2024, 2025, 2026),
+            include_squads_for=(2024, 2025),
+            force=args.force_download,
+        )
+    if args.download_only:
+        print("  download-only requested; exiting before normalization.")
+        return
+
+    rec_tables = normalize_official_auction_data(
+        seasons=(2024, 2025, 2026),
+        db_path=db_path if db_path.exists() else None,
+    )
+    if not args.no_save:
+        written = write_auction_recovery_outputs(tables=rec_tables, db_path=db_path)
+        for name, path in written.items():
+            print(f"  wrote {name}: {path} ({len(rec_tables[name])} rows)")
+
+    rec = rec_tables.get("auction_official_records", pd.DataFrame())
+    purses = rec_tables.get("auction_official_team_purses", pd.DataFrame())
+    if not rec.empty:
+        summary = (
+            rec.groupby(["auction_season", "record_category"], as_index=False)
+            .agg(
+                records=("player_name", "count"),
+                linked=("player_id", lambda s: int(s.notna().sum())),
+                sold_sum_lakh=("final_price_lakh", "sum"),
+                ret_sum_lakh=("retention_price_lakh", "sum"),
+                base_sum_lakh=("base_price_lakh", "sum"),
+            )
+            .sort_values(["auction_season", "record_category"])
+        )
+        print("\n[SCOUT//11] Official Recovered Records Summary:")
+        print(summary.to_string(index=False))
+    if not purses.empty:
+        purse_summary = (
+            purses.groupby("auction_season", as_index=False)
+            .agg(
+                teams=("canonical_team", "count"),
+                purse_total_lakh=("purse_total_lakh", "sum"),
+                purse_spent_lakh=("purse_spent_lakh", "sum"),
+                purse_remaining_lakh=("purse_remaining_lakh", "sum"),
+                total_players=("total_players", "sum"),
+                players_bought=("players_bought", "sum"),
+            )
+        )
+        print("\n[SCOUT//11] Official Team Purse Audit Summary:")
+        print(purse_summary.to_string(index=False))
+
+
 def _run_valuation(args: argparse.Namespace, db_path: Path) -> None:
     print("\n[SCOUT//11] Running Engine B3 (Player Valuation & Auction Economics)")
+    if not args.no_save and (RAW_DIR / "iplt20" / "api").exists():
+        rec_tables = normalize_official_auction_data(
+            seasons=(2024, 2025, 2026),
+            db_path=db_path if db_path.exists() else None,
+        )
+        written_rec = write_auction_recovery_outputs(tables=rec_tables, db_path=db_path)
+        for name, path in written_rec.items():
+            print(f"  synced {name}: {path} ({len(rec_tables[name])} rows)")
+
     eval_seasons = args.backtest_seasons or ["2019", "2020", "2021", "2022", "2023", "2024", "2025", "2026"]
     tables = run_engine_b3(eval_seasons=eval_seasons, db_path=db_path)
 
@@ -462,7 +530,15 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Run SCOUT//11 data pipeline and analytical engines.")
     parser.add_argument(
         "--engine",
-        choices=["foundation", "player-intelligence", "cross-league", "future-projection", "valuation", "all"],
+        choices=[
+            "foundation",
+            "recover-auctions",
+            "player-intelligence",
+            "cross-league",
+            "future-projection",
+            "valuation",
+            "all",
+        ],
         default="foundation",
         help="Pipeline stage to execute.",
     )
@@ -497,7 +573,11 @@ def main() -> None:
     db_path = PROCESSED_DIR / "scout11.duckdb"
     if args.engine in ("foundation", "all"):
         db_path = _run_foundation(args)
-        if args.download_only:
+        if args.download_only and args.engine == "foundation":
+            return
+    if args.engine in ("recover-auctions", "all"):
+        _run_recover_auctions(args, db_path)
+        if args.download_only and args.engine == "recover-auctions":
             return
     if args.engine in ("player-intelligence", "all"):
         _run_player_intelligence(args, db_path)

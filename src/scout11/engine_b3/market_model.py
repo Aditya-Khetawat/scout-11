@@ -383,37 +383,56 @@ def run_auction_price_backtest(
                         }
                     )
 
-    # Separate diagnostic: 2021 SOLD vs UNSOLD censored selection check (observed in auction_all_years only in 2021)
-    y21 = auc_linked[(auc_linked["auction_year"] == 2021) & (auc_linked["record_category"].isin(["SOLD", "UNSOLD"])) & auc_linked["ipl_xi_matches"].notna()].copy()
-    if len(y21) >= 20 and y21["record_category"].nunique() == 2:
-        y_bin = (y21["record_category"] == "SOLD").astype(int).to_numpy()
-        X_21 = _build_price_features(y21, 5.0)
-        sc21 = StandardScaler()
-        X_21s = sc21.fit_transform(X_21)
-        # LOO or 5-fold stratified cross-val AUC cleanly
-        from sklearn.model_selection import StratifiedKFold
-        probs = np.zeros(len(y21), dtype=float)
-        skf = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
-        for tr_i, te_i in skf.split(X_21s, y_bin):
+    # Diagnostic: SOLD vs UNSOLD censored selection check across every auction year observing both classes (e.g., 2021, 2024, 2025, 2026)
+    from sklearn.model_selection import StratifiedKFold
+
+    su_all = auc_linked[
+        auc_linked["record_category"].isin(["SOLD", "UNSOLD"]) & auc_linked["ipl_xi_matches"].notna()
+    ].copy()
+    su_subsets: list[tuple[str, str, pd.DataFrame]] = []
+    for yr in sorted(su_all["auction_year"].dropna().unique().tolist()):
+        yr_int = int(yr)
+        sub_yr = su_all[su_all["auction_year"] == yr_int].copy()
+        su_subsets.append((f"sold_vs_unsold_{yr_int}", str(yr_int), sub_yr))
+    if len(su_all) >= 20 and su_all["auction_year"].nunique() > 1:
+        su_subsets.append(("sold_vs_unsold_all", "all", su_all))
+    su_rec = su_all[su_all["auction_year"].isin([2024, 2025, 2026])].copy()
+    if len(su_rec) >= 20 and su_rec["auction_year"].nunique() > 1:
+        su_subsets.append(("sold_vs_unsold_2024_2026", "2024_2026", su_rec))
+
+    for target_name, slice_val, sub_df in su_subsets:
+        if len(sub_df) < 20 or sub_df["record_category"].nunique() != 2:
+            continue
+        y_bin = (sub_df["record_category"] == "SOLD").astype(int).to_numpy()
+        min_cls = int(min(np.sum(y_bin == 1), np.sum(y_bin == 0)))
+        if min_cls < 2:
+            continue
+        n_splits = min(5, min_cls)
+        X_su = _build_price_features(sub_df, 5.0)
+        sc_su = StandardScaler()
+        X_sus = sc_su.fit_transform(X_su)
+        probs = np.zeros(len(sub_df), dtype=float)
+        skf = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=42)
+        for tr_i, te_i in skf.split(X_sus, y_bin):
             clf = LogisticRegression(C=0.25, max_iter=500)
-            clf.fit(X_21s[tr_i], y_bin[tr_i])
-            probs[te_i] = clf.predict_proba(X_21s[te_i])[:, 1]
-        auc21 = float(roc_auc_score(y_bin, probs))
-        brier21 = float(np.mean((y_bin - probs) ** 2))
+            clf.fit(X_sus[tr_i], y_bin[tr_i])
+            probs[te_i] = clf.predict_proba(X_sus[te_i])[:, 1]
+        auc_su = float(roc_auc_score(y_bin, probs))
+        brier_su = float(np.mean((y_bin - probs) ** 2))
         val_rows.append(
             {
                 "layer": "layer_c_sale_selection",
-                "target_name": "sold_vs_unsold_2021",
+                "target_name": target_name,
                 "slice_type": "overall",
-                "slice_value": "2021",
-                "model_name": "cv5_logistic",
-                "n_eval": int(len(y21)),
+                "slice_value": slice_val,
+                "model_name": f"cv{n_splits}_logistic",
+                "n_eval": int(len(sub_df)),
                 "mae_log": np.nan,
                 "rmse_log": np.nan,
-                "mae_price_lakh": round(brier21, 4),
+                "mae_price_lakh": round(brier_su, 4),
                 "rmse_price_lakh": round(float(np.mean(y_bin)), 4),
                 "mdape": np.nan,
-                "spearman_rho": round(auc21, 4),
+                "spearman_rho": round(auc_su, 4),
                 "pearson_r_log": np.nan,
                 "coverage_80": np.nan,
                 "coverage_90": np.nan,

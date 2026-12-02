@@ -9,7 +9,7 @@ import duckdb
 import numpy as np
 import pandas as pd
 
-from scout11.config import PROCESSED_DIR, RAW_DIR, canonicalize_team
+from scout11.config import METADATA_DIR, PROCESSED_DIR, RAW_DIR, canonicalize_team
 
 MODEL_VERSION_ENGINE_B3 = "engine_b3_v1.0"
 
@@ -82,6 +82,12 @@ def link_auction_players(
         if (oe_dir / "name_aliases.csv").exists()
         else pd.DataFrame(columns=["auction_name", "performance_name"])
     )
+    verified_aliases_path = METADATA_DIR / "auction_player_aliases.csv"
+    verified_aliases_df = (
+        pd.read_csv(verified_aliases_path)
+        if verified_aliases_path.exists()
+        else pd.DataFrame(columns=["auction_name", "canonical_player_id"])
+    )
     people_csv = r_dir / "cricsheet" / "people.csv"
 
     con = duckdb.connect(str(target_db), read_only=True)
@@ -116,6 +122,13 @@ def link_auction_players(
             columns={"identifier": "player_id", "name": "register_name"}
         )
         wh_players = pd.concat([wh_players, ppl], ignore_index=True).drop_duplicates(subset=["player_id"])
+
+    known_wh_pids = set(wh_players["player_id"].astype(str))
+    verified_alias_map = {
+        _norm_name(r.auction_name): str(r.canonical_player_id).strip()
+        for r in verified_aliases_df.itertuples()
+        if _norm_name(r.auction_name) and str(r.canonical_player_id).strip() in known_wh_pids
+    }
 
     pt["team_c"] = pt["raw_team"].map(canonicalize_team) if not pt.empty else pd.Series(dtype=str)
     # Strictly allow historical verification for seasons <= target year only if team+year needed for disambiguation
@@ -193,6 +206,8 @@ def link_auction_players(
 
     resolved_ids: list[str | None] = []
     tiers: list[str] = []
+    ambig_flags: list[bool] = []
+    review_reasons: list[str | None] = []
 
     for idx in range(len(df)):
         row = df.iloc[idx]
@@ -204,11 +219,16 @@ def link_auction_players(
 
         found_id: str | None = None
         tier = "unresolved"
+        is_ambig = False
+        reason: str | None = None
 
-        for c in seen:
-            if c in reg_map:
-                found_id, tier = reg_map[c], "tier1_cric_registry"
-                break
+        if raw_nm in verified_alias_map:
+            found_id, tier = verified_alias_map[raw_nm], "tier0_verified_alias"
+        if found_id is None:
+            for c in seen:
+                if c in reg_map:
+                    found_id, tier = reg_map[c], "tier1_cric_registry"
+                    break
         if found_id is None:
             for c in seen:
                 if c in unambig:
@@ -224,7 +244,6 @@ def link_auction_players(
                     key = (toks[0][0], toks[-1])
                     ipl_hits = [p for p in init_last_ipl.get(key, set()) if _first_token_compatible(toks, p)]
                     wh_hits = [p for p in init_last_wh.get(key, set()) if _first_token_compatible(toks, p)]
-                    # Prefer explicit team+year verification when unambiguous
                     if tm_c and tm_c != "-" and yr_s:
                         tm_hits = [
                             p for p in wh_hits
@@ -233,25 +252,42 @@ def link_auction_players(
                         if len(tm_hits) == 1:
                             found_id, tier = tm_hits[0], "tier3_init_surname_prior_team"
                             break
+                        if len(tm_hits) > 1:
+                            is_ambig = True
+                            reason = "multiple_prior_team_initial_matches"
                     if len(ipl_hits) == 1 and _passes_star_rookie_guard(row, ipl_hits[0], yr_s, tm_c):
                         found_id, tier = ipl_hits[0], "tier4_init_surname_ipl_unique"
                         break
                     if len(wh_hits) == 1 and _passes_star_rookie_guard(row, wh_hits[0], yr_s, tm_c):
                         found_id, tier = wh_hits[0], "tier5_init_surname_t20_unique"
                         break
+                    if len(wh_hits) > 1 and reason is None:
+                        is_ambig = True
+                        reason = "multiple_cricsheet_candidates"
+                if c in cand_map and len(cand_map[c]) > 1 and reason is None:
+                    is_ambig = True
+                    reason = "multiple_exact_name_matches"
+
+        if found_id is None and reason is None:
+            reason = "not_in_cricsheet_register"
 
         resolved_ids.append(found_id)
         tiers.append(tier)
+        ambig_flags.append(is_ambig)
+        review_reasons.append(reason)
 
     out = df.copy()
     out["player_id"] = resolved_ids
     out["identity_link_tier"] = tiers
+    out["ambiguous_identity_flag"] = ambig_flags
+    out["manual_review_reason"] = review_reasons
 
-    # Final same-year homonym collision scrubber: if a tier4/tier5 heuristic ID collides in the same year
+    # Final same-year homonym collision scrubber: if a tier3/tier4/tier5 heuristic ID collides in the same year
     # with another row holding a different normalized name (e.g., Tier1 Axar Patel vs Ansh Patel), drop the heuristic match.
     if year_col and year_col in out.columns:
         out["tmp_norm_nm"] = out[name_col].map(_norm_name)
         tier_rank = {
+            "tier0_verified_alias": 0,
             "tier1_cric_registry": 1,
             "tier2_people_unambig": 2,
             "tier3_init_surname_prior_team": 3,
@@ -275,12 +311,13 @@ def link_auction_players(
             yr_val = getattr(r, year_col)
             best = yr_pid_best.get((yr_val, r.player_id))
             if best and r.tmp_tr >= 3 and best["tmp_norm_nm"] != r.tmp_norm_nm:
-                # Different person claimed the same canonical ID in the same auction year
                 drop_mask.append(True)
             else:
                 drop_mask.append(False)
         out.loc[drop_mask, "player_id"] = None
         out.loc[drop_mask, "identity_link_tier"] = "unresolved_homonym_guard"
+        out.loc[drop_mask, "ambiguous_identity_flag"] = True
+        out.loc[drop_mask, "manual_review_reason"] = "same_year_homonym_collision"
         out = out.drop(columns=["tmp_norm_nm", "tmp_tr"])
 
     return out
@@ -298,83 +335,185 @@ def build_auction_training_data(
     cpi_df = load_cpi_factors(raw_dir=r_dir, base_year=2024)
 
     frames: list[pd.DataFrame] = []
+
+    # 1. Recovered official IPLT20 records (2024, 2025, 2026) when cached locally under raw_dir/iplt20/api
+    from scout11.ingestion.auction_recovery import normalize_official_auction_data
+
+    official_tables = normalize_official_auction_data(
+        seasons=(2024, 2025, 2026),
+        raw_dir=r_dir,
+        db_path=target_db,
+    )
+    official_df = official_tables.get("auction_official_records", pd.DataFrame())
+    official_seasons: set[int] = set()
+    if not official_df.empty:
+        official_seasons = set(official_df["auction_season"].dropna().astype(int).unique().tolist())
+        off_norm = pd.DataFrame(
+            {
+                "player_id": official_df["player_id"],
+                "oe_player_id": None,
+                "iplt20_player_id": official_df["iplt20_player_id"],
+                "cricviz_id": official_df["cricviz_id"],
+                "player_name": official_df["player_name"],
+                "auction_year": official_df["auction_season"].astype(int),
+                "auction_season": official_df["auction_season"].astype(int),
+                "playing_season": official_df["playing_season"].astype(int),
+                "auction_date": official_df["auction_date"],
+                "canonical_team": official_df["canonical_team"],
+                "record_category": official_df["record_category"],
+                "acquisition_type": official_df["acquisition_type"],
+                "source": official_df["source"],
+                "source_url": official_df["source_url"],
+                "source_type": official_df["source_type"],
+                "retrieved_at_utc": official_df["retrieved_at_utc"],
+                "confidence_tier": official_df["confidence_tier"],
+                "dataset_origin": "iplt20_official_api",
+                "auction_role": official_df["auction_role"],
+                "nationality": official_df["nationality"],
+                "capped_status": official_df["capped_status"],
+                "rtm_used": official_df["rtm_used"],
+                "base_price_lakh": pd.to_numeric(official_df["base_price_lakh"], errors="coerce"),
+                "nominal_price_lakh": np.where(
+                    official_df["record_category"] == "SOLD",
+                    pd.to_numeric(official_df["final_price_lakh"], errors="coerce"),
+                    np.where(
+                        official_df["record_category"].isin(["RETAINED_EXPLICIT", "TRADED"]),
+                        pd.to_numeric(official_df["retention_price_lakh"], errors="coerce"),
+                        np.nan,
+                    ),
+                ),
+                "retention_price_lakh": pd.to_numeric(official_df["retention_price_lakh"], errors="coerce"),
+                "is_valid_sold_price": official_df["record_category"].eq("SOLD")
+                & pd.to_numeric(official_df["final_price_lakh"], errors="coerce").gt(0),
+                "identity_link_tier": official_df["identity_link_tier"],
+                "ambiguous_identity_flag": official_df["ambiguous_identity_flag"],
+                "manual_review_reason": official_df["manual_review_reason"],
+            }
+        )
+        frames.append(off_norm)
+
+    # 2. Legacy outside_edge auction_all_years for seasons not superseded by verified official records
     auc_path = oe_dir / "auction_all_years.parquet"
     if auc_path.exists():
         auc = pd.read_parquet(auc_path).copy()
         auc = auc.rename(columns={"player_id": "oe_player_id"})
         auc["auction_year"] = pd.to_numeric(auc["year"], errors="coerce").astype(int)
-        auc["canonical_team"] = auc["team"].map(lambda x: canonicalize_team(str(x)) if pd.notna(x) and str(x) != "-" else None)
+        if official_seasons:
+            auc = auc[~auc["auction_year"].isin(official_seasons)].copy()
+        if not auc.empty:
+            auc["canonical_team"] = auc["team"].map(lambda x: canonicalize_team(str(x)) if pd.notna(x) and str(x) != "-" else None)
 
-        def _classify_status(row: pd.Series) -> str:
-            st = str(row.get("status", "")).upper()
-            src = str(row.get("source", "")).lower()
-            if st == "SOLD":
-                return "SOLD"
-            if st == "UNSOLD":
-                return "UNSOLD"
-            if st == "RETAINED":
-                return "RETAINED_INFERRED" if "inferred" in src else "RETAINED_EXPLICIT"
-            return "UNKNOWN"
+            def _classify_status(row: pd.Series) -> str:
+                st = str(row.get("status", "")).upper()
+                src = str(row.get("source", "")).lower()
+                if st == "SOLD":
+                    return "SOLD"
+                if st == "UNSOLD":
+                    return "UNSOLD"
+                if st == "RETAINED":
+                    return "RETAINED_INFERRED" if "inferred" in src else "RETAINED_EXPLICIT"
+                return "UNKNOWN"
 
-        auc["record_category"] = auc.apply(_classify_status, axis=1)
-        # Critical hygiene: UNSOLD records in 2021 contain corrupted non-null final_price_lakh; scrub to NaN!
-        raw_final = pd.to_numeric(auc["final_price_lakh"], errors="coerce")
-        auc["nominal_price_lakh"] = np.where(
-            auc["record_category"].isin(["SOLD", "RETAINED_EXPLICIT", "RETAINED_INFERRED"]) & (raw_final > 0),
-            raw_final,
-            np.nan,
-        )
-        auc["base_price_lakh"] = pd.to_numeric(auc["base_price_lakh"], errors="coerce")
-        auc["is_valid_sold_price"] = auc["record_category"].eq("SOLD") & auc["nominal_price_lakh"].notna()
-        auc["auction_role"] = auc["role"].fillna("Unknown").astype(str)
-        auc["nationality"] = auc["nationality"].fillna("Unknown").astype(str)
-        auc["dataset_origin"] = "auction_all_years"
+            auc["record_category"] = auc.apply(_classify_status, axis=1)
+            raw_final = pd.to_numeric(auc["final_price_lakh"], errors="coerce")
+            auc["nominal_price_lakh"] = np.where(
+                auc["record_category"].isin(["SOLD", "RETAINED_EXPLICIT", "RETAINED_INFERRED"]) & (raw_final > 0),
+                raw_final,
+                np.nan,
+            )
+            auc["retention_price_lakh"] = np.where(
+                auc["record_category"].isin(["RETAINED_EXPLICIT", "RETAINED_INFERRED"]),
+                auc["nominal_price_lakh"],
+                np.nan,
+            )
+            auc["base_price_lakh"] = pd.to_numeric(auc["base_price_lakh"], errors="coerce")
+            auc["is_valid_sold_price"] = auc["record_category"].eq("SOLD") & auc["nominal_price_lakh"].notna()
+            auc["auction_role"] = auc["role"].fillna("Unknown").astype(str)
+            auc["nationality"] = auc["nationality"].fillna("Unknown").astype(str)
+            auc["dataset_origin"] = "auction_all_years"
+            auc["auction_season"] = auc["auction_year"]
+            auc["playing_season"] = auc["auction_year"]
+            auc["auction_date"] = None
+            auc["iplt20_player_id"] = None
+            auc["cricviz_id"] = None
+            auc["capped_status"] = "unknown"
+            auc["rtm_used"] = False
+            auc["source_url"] = "https://raw.githubusercontent.com/outside-edge/ipl_auction/master/data/acquisitions/auction_all_years.parquet"
+            auc["source_type"] = "outside_edge_secondary_parquet"
+            auc["retrieved_at_utc"] = None
+            auc["confidence_tier"] = "secondary_reference"
 
-        auc = link_auction_players(
-            auc,
-            name_col="player_name",
-            oe_id_col="oe_player_id",
-            team_col="canonical_team",
-            year_col="auction_year",
-            raw_dir=r_dir,
-            db_path=target_db,
-        )
-        frames.append(
-            auc[
-                [
-                    "player_id",
-                    "oe_player_id",
-                    "player_name",
-                    "auction_year",
-                    "canonical_team",
-                    "record_category",
-                    "acquisition_type",
-                    "source",
-                    "dataset_origin",
-                    "auction_role",
-                    "nationality",
-                    "base_price_lakh",
-                    "nominal_price_lakh",
-                    "is_valid_sold_price",
-                    "identity_link_tier",
+            auc = link_auction_players(
+                auc,
+                name_col="player_name",
+                oe_id_col="oe_player_id",
+                team_col="canonical_team",
+                year_col="auction_year",
+                raw_dir=r_dir,
+                db_path=target_db,
+            )
+            frames.append(
+                auc[
+                    [
+                        "player_id",
+                        "oe_player_id",
+                        "iplt20_player_id",
+                        "cricviz_id",
+                        "player_name",
+                        "auction_year",
+                        "auction_season",
+                        "playing_season",
+                        "auction_date",
+                        "canonical_team",
+                        "record_category",
+                        "acquisition_type",
+                        "source",
+                        "source_url",
+                        "source_type",
+                        "retrieved_at_utc",
+                        "confidence_tier",
+                        "dataset_origin",
+                        "auction_role",
+                        "nationality",
+                        "capped_status",
+                        "rtm_used",
+                        "base_price_lakh",
+                        "nominal_price_lakh",
+                        "retention_price_lakh",
+                        "is_valid_sold_price",
+                        "identity_link_tier",
+                        "ambiguous_identity_flag",
+                        "manual_review_reason",
+                    ]
                 ]
-            ]
-        )
+            )
 
     naq_path = oe_dir / "non_auction_acquisitions.csv"
     if naq_path.exists():
         naq = pd.read_csv(naq_path).rename(columns={"player": "player_name"})
         naq["auction_year"] = pd.to_numeric(naq["year"], errors="coerce").astype(int)
+        naq["auction_season"] = naq["auction_year"]
+        naq["playing_season"] = naq["auction_year"]
+        naq["auction_date"] = None
         naq["oe_player_id"] = None
+        naq["iplt20_player_id"] = None
+        naq["cricviz_id"] = None
         naq["canonical_team"] = None
         naq["record_category"] = "NON_AUCTION"
         naq["acquisition_type"] = "non_auction"
         naq["source"] = "non_auction_acquisitions"
+        naq["source_url"] = "https://raw.githubusercontent.com/outside-edge/ipl_auction/master/data/acquisitions/non_auction_acquisitions.csv"
+        naq["source_type"] = "outside_edge_secondary_csv"
+        naq["retrieved_at_utc"] = None
+        naq["confidence_tier"] = "secondary_reference"
         naq["dataset_origin"] = "non_auction_acquisitions"
         naq["auction_role"] = "Unknown"
         naq["nationality"] = "Unknown"
+        naq["capped_status"] = "unknown"
+        naq["rtm_used"] = False
         naq["base_price_lakh"] = np.nan
         naq["nominal_price_lakh"] = np.nan
+        naq["retention_price_lakh"] = np.nan
         naq["is_valid_sold_price"] = False
         naq = link_auction_players(
             naq,
@@ -390,19 +529,33 @@ def build_auction_training_data(
                 [
                     "player_id",
                     "oe_player_id",
+                    "iplt20_player_id",
+                    "cricviz_id",
                     "player_name",
                     "auction_year",
+                    "auction_season",
+                    "playing_season",
+                    "auction_date",
                     "canonical_team",
                     "record_category",
                     "acquisition_type",
                     "source",
+                    "source_url",
+                    "source_type",
+                    "retrieved_at_utc",
+                    "confidence_tier",
                     "dataset_origin",
                     "auction_role",
                     "nationality",
+                    "capped_status",
+                    "rtm_used",
                     "base_price_lakh",
                     "nominal_price_lakh",
+                    "retention_price_lakh",
                     "is_valid_sold_price",
                     "identity_link_tier",
+                    "ambiguous_identity_flag",
+                    "manual_review_reason",
                 ]
             ]
         )
