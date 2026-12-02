@@ -91,6 +91,9 @@ ENGINE_D_PARQUET_TABLES = (
 
 ENGINE_E_RECONCILIATION_TABLES = (
     "auction_candidate_reconciliation",
+    "auction_strategy_decisions",
+    "auction_simulation_results",
+    "auction_strategy_comparison",
 )
 
 
