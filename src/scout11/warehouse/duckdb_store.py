@@ -62,6 +62,21 @@ AUCTION_RECOVERY_PARQUET_TABLES = (
     "auction_official_team_purses",
 )
 
+ENGINE_C_PARQUET_TABLES = (
+    "franchise_registry",
+    "franchise_season_snapshots",
+    "franchise_squad_members",
+    "franchise_player_transactions",
+    "franchise_data_completeness",
+    "franchise_role_composition",
+    "franchise_squad_strength",
+    "franchise_squad_gaps",
+    "franchise_replacement_levels",
+    "franchise_player_marginal_value",
+    "franchise_player_rankings",
+    "franchise_intelligence_validation",
+)
+
 
 def build_duckdb_warehouse(
     processed_dir: Path | None = None,
@@ -278,6 +293,15 @@ def write_auction_recovery_outputs(
 ) -> dict[str, Path]:
     """Persist recovered official IPL auction Parquet tables and refresh DuckDB views."""
     return _write_engine_parquet_views(tables, AUCTION_RECOVERY_PARQUET_TABLES, processed_dir, db_path)
+
+
+def write_engine_c_outputs(
+    tables: dict[str, pd.DataFrame],
+    processed_dir: Path | None = None,
+    db_path: Path | None = None,
+) -> dict[str, Path]:
+    """Persist Engine C (Franchise Intelligence) Parquet tables and refresh DuckDB views."""
+    return _write_engine_parquet_views(tables, ENGINE_C_PARQUET_TABLES, processed_dir, db_path)
 
 
 def _write_engine_parquet_views(

@@ -32,6 +32,7 @@ from scout11.engine_b1 import (
 from scout11.engine_b2 import generate_engine_b2_figures, run_engine_b2
 from scout11.engine_b3 import run_engine_b3
 from scout11.engine_b3.visuals import generate_engine_b3_figures
+from scout11.engine_c import generate_engine_c_figures, run_engine_c
 from scout11.ingestion.auction_recovery import (
     download_official_auction_sources,
     normalize_official_auction_data,
@@ -46,6 +47,7 @@ from scout11.warehouse.duckdb_store import (
     write_engine_b1_outputs,
     write_engine_b2_outputs,
     write_engine_b3_outputs,
+    write_engine_c_outputs,
 )
 
 
@@ -538,6 +540,112 @@ def _run_valuation(args: argparse.Namespace, db_path: Path) -> None:
         print(fr_wtp[fr_wtp["auction_year"] == 0][["model_scope", "n_eval", "mae_log", "mae_price_lakh", "spearman_rho"]].to_string(index=False))
 
 
+def _run_franchise_intelligence(args: argparse.Namespace, db_path: Path) -> None:
+    """Execute Engine C (Franchise Intelligence), save tables/DuckDB views, and emit figures."""
+    if not db_path.exists():
+        raise FileNotFoundError(
+            f"DuckDB database not found at {db_path}. Run --engine foundation first."
+        )
+
+    seasons: list[int] | None = None
+    if args.backtest_seasons:
+        seasons = [int(s) for s in args.backtest_seasons]
+    elif args.season_from or args.season_to:
+        start_y = int(args.season_from) if args.season_from else 2019
+        end_y = int(args.season_to) if args.season_to else 2026
+        seasons = list(range(start_y, end_y + 1))
+
+    print(f"[SCOUT//11] Running Engine C (Franchise Intelligence) on {db_path}...")
+    tables = run_engine_c(seasons=seasons, db_path=db_path)
+
+    if not args.no_save:
+        saved = write_engine_c_outputs(tables, db_path=db_path)
+        print(f"[SCOUT//11] Saved {len(saved)} Engine C Parquet tables and DuckDB tables.")
+
+    fig_dir = Path("docs/research/figures")
+    figs = generate_engine_c_figures(tables, fig_dir)
+    print(f"[SCOUT//11] Saved {len(figs)} Engine C research figures to {fig_dir}.")
+
+    comp = tables.get("franchise_data_completeness", pd.DataFrame())
+    if not comp.empty:
+        print("\n[SCOUT//11] Phase 1 Squad Reconstruction Completeness (by season):")
+        comp_sum = (
+            comp.groupby("playing_season", as_index=False)
+            .agg(
+                franchises=("franchise_id", "nunique"),
+                completeness_status=("completeness_status", lambda s: s.iloc[0]),
+                pre_squads=("pre_auction_count", "sum"),
+                post_squads=("post_auction_count", "sum"),
+                official_post=("official_post_auction_total", "sum"),
+                pre_linked_pct=("pre_auction_linked_pct", lambda s: round(float(s.mean()), 1)),
+                post_linked_pct=("post_auction_linked_pct", lambda s: round(float(s.mean()), 1)),
+            )
+            .sort_values("playing_season")
+        )
+        print(comp_sum.to_string(index=False))
+
+    gaps = tables.get("franchise_squad_gaps", pd.DataFrame())
+    if not gaps.empty:
+        latest_season = int(gaps["playing_season"].max())
+        top_gaps = (
+            gaps[gaps["playing_season"] == latest_season]
+            .sort_values("composite_shortage_score", ascending=False)
+            .head(8)
+        )
+        print(f"\n[SCOUT//11] Top {latest_season} Pre-Auction Franchise Squad Gaps:")
+        print(
+            top_gaps[
+                [
+                    "franchise_id",
+                    "role_name",
+                    "target_units",
+                    "availability_weighted_units",
+                    "top1_incumbent_rar",
+                    "league_starter_bar_rar",
+                    "composite_shortage_score",
+                    "gap_severity",
+                ]
+            ].to_string(index=False)
+        )
+
+    mv = tables.get("franchise_player_marginal_value", pd.DataFrame())
+    if not mv.empty:
+        latest_mv_season = int(mv["playing_season"].max())
+        mv_latest = mv[(mv["playing_season"] == latest_mv_season) & mv["feasible_for_franchise"]].copy()
+        if not mv_latest.empty:
+            spread = (
+                mv_latest.groupby(["player_id", "player_name"], as_index=False)
+                .agg(
+                    min_m_rar=("marginal_rar_mean", "min"),
+                    max_m_rar=("marginal_rar_mean", "max"),
+                    spread_rar=("marginal_rar_mean", lambda s: float(s.max() - s.min())),
+                    best_team=("franchise_id", lambda s: s.loc[mv_latest.loc[s.index, "marginal_rar_mean"].idxmax()]),
+                    worst_team=("franchise_id", lambda s: s.loc[mv_latest.loc[s.index, "marginal_rar_mean"].idxmin()]),
+                )
+                .sort_values("spread_rar", ascending=False)
+                .head(8)
+            )
+            print(f"\n[SCOUT//11] {latest_mv_season} Top Cross-Franchise Marginal RAR Spread:")
+            print(spread.to_string(index=False))
+
+    val = tables.get("franchise_intelligence_validation", pd.DataFrame())
+    if not val.empty:
+        print("\n[SCOUT//11] Engine C Chronological Validation Highlights:")
+        ov_val = val[val["slice_type"] == "overall"][
+            [
+                "validation_layer",
+                "slice_value",
+                "n_obs",
+                "primary_metric_name",
+                "primary_metric_value",
+                "secondary_metric_value",
+                "group_a_value",
+                "group_b_value",
+            ]
+        ]
+        print(ov_val.to_string(index=False))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run SCOUT//11 data pipeline and analytical engines.")
     parser.add_argument(
@@ -549,6 +657,7 @@ def main() -> None:
             "cross-league",
             "future-projection",
             "valuation",
+            "franchise-intelligence",
             "all",
         ],
         default="foundation",
@@ -599,6 +708,8 @@ def main() -> None:
         _run_future_projection(args, db_path)
     if args.engine in ("valuation", "all"):
         _run_valuation(args, db_path)
+    if args.engine in ("franchise-intelligence", "all"):
+        _run_franchise_intelligence(args, db_path)
 
 
 if __name__ == "__main__":
