@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -442,6 +443,35 @@ def build_auction_training_data(
             auc["source_type"] = "outside_edge_secondary_parquet"
             auc["retrieved_at_utc"] = None
             auc["confidence_tier"] = "secondary_reference"
+
+            # Enrich missing 2021-2023 base_price_lakh and capped_status from official cached sold.json without changing rows/prices
+            off_lookup: dict[tuple[int, str], tuple[str, float | None, bool]] = {}
+            for hist_yr in (2021, 2022, 2023):
+                sold_json = r_dir / "iplt20" / "api" / str(hist_yr) / "sold.json"
+                if not sold_json.exists():
+                    continue
+                for p in json.loads(sold_json.read_text(encoding="utf-8")).get("data", {}).get("players", []):
+                    nm_k = _norm_name(p.get("displayName"))
+                    if nm_k:
+                        bp_v = float(p["basePrice"]) * 100.0 if p.get("basePrice") is not None else None
+                        cap_s = "capped" if bool(p.get("capped")) else "uncapped"
+                        off_lookup[(hist_yr, nm_k)] = (cap_s, bp_v, bool(p.get("rtmUsed", False)))
+            if off_lookup:
+                caps_out, base_out, rtm_out = [], auc["base_price_lakh"].tolist(), []
+                for idx_r, row_r in enumerate(auc.itertuples()):
+                    k = (int(row_r.auction_year), _norm_name(row_r.player_name))
+                    hit = off_lookup.get(k)
+                    if hit and str(row_r.record_category) == "SOLD":
+                        caps_out.append(hit[0])
+                        if pd.isna(base_out[idx_r]) and hit[1] is not None:
+                            base_out[idx_r] = round(hit[1], 2)
+                        rtm_out.append(hit[2])
+                    else:
+                        caps_out.append("unknown")
+                        rtm_out.append(False)
+                auc["capped_status"] = caps_out
+                auc["base_price_lakh"] = base_out
+                auc["rtm_used"] = rtm_out
 
             auc = link_auction_players(
                 auc,

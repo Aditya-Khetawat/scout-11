@@ -12,7 +12,7 @@ import pandas as pd
 from scout11.config import METADATA_DIR, PROCESSED_DIR, RAW_DIR, canonicalize_team
 from scout11.ingestion.cricsheet import _load_manifest, download_with_provenance
 
-MODEL_VERSION_AUCTION_RECOVERY = "auction_recovery_v1.0"
+MODEL_VERSION_AUCTION_RECOVERY = "auction_recovery_v1.1"
 IPLT20_BFF_BASE = "https://www.iplt20.com/api/bff/auction"
 IPL_FRANCHISE_CODES = ("CSK", "DC", "GT", "KKR", "LSG", "MI", "PBKS", "RR", "RCB", "SRH")
 
@@ -20,6 +20,9 @@ IPL_FRANCHISE_CODES = ("CSK", "DC", "GT", "KKR", "LSG", "MI", "PBKS", "RR", "RCB
 # Note: 2025 BFF `auctionDate` field contains a CMS migration typo ("2026-11-24") while the official
 # text explicitly states "November 24 and 25, 2024" in Jeddah, Saudi Arabia.
 OFFICIAL_AUCTION_DATE_OVERRIDES: dict[int, tuple[str, str]] = {
+    2021: ("2021-02-18", "Chennai"),
+    2022: ("2022-02-12", "Bengaluru"),
+    2023: ("2022-12-23", "Kochi"),
     2024: ("2023-12-19", "Dubai"),
     2025: ("2024-11-24", "Jeddah"),
     2026: ("2025-12-16", "Abu Dhabi"),
@@ -27,8 +30,8 @@ OFFICIAL_AUCTION_DATE_OVERRIDES: dict[int, tuple[str, str]] = {
 
 
 def download_official_auction_sources(
-    seasons: tuple[int, ...] = (2024, 2025, 2026),
-    include_squads_for: tuple[int, ...] = (2024, 2025),
+    seasons: tuple[int, ...] = (2021, 2022, 2023, 2024, 2025, 2026),
+    include_squads_for: tuple[int, ...] = (2021, 2022, 2023, 2024, 2025, 2026),
     raw_dir: Path | None = None,
     manifest_path: Path | None = None,
     force: bool = False,
@@ -61,7 +64,13 @@ def download_official_auction_sources(
                 manifest_path=m_path,
             )
     for yr in include_squads_for:
-        for tm in IPL_FRANCHISE_CODES:
+        teams_file = r_dir / "iplt20" / "api" / str(yr) / "teams.json"
+        if teams_file.exists():
+            t_data = json.loads(teams_file.read_text(encoding="utf-8")).get("data", {}).get("teams", [])
+            tm_codes = tuple(str(t.get("shortName") or "").strip().upper() for t in t_data if t.get("shortName"))
+        else:
+            tm_codes = IPL_FRANCHISE_CODES
+        for tm in tm_codes:
             key = f"iplt20_bff_{yr}_squad_{tm}"
             entries[key] = download_with_provenance(
                 url=f"{IPLT20_BFF_BASE}/{yr}/squad?team={tm}",
@@ -87,7 +96,7 @@ def _parse_crore_to_lakh(val: object) -> float | None:
 
 
 def normalize_official_auction_data(
-    seasons: tuple[int, ...] = (2024, 2025, 2026),
+    seasons: tuple[int, ...] = (2021, 2022, 2023, 2024, 2025, 2026),
     raw_dir: Path | None = None,
     manifest_path: Path | None = None,
     db_path: Path | None = None,
