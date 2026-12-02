@@ -435,12 +435,12 @@ def _run_future_projection(args: argparse.Namespace, db_path: Path) -> None:
 
 
 def _run_recover_auctions(args: argparse.Namespace, db_path: Path) -> None:
-    print("\n[SCOUT//11] Recovering & Normalizing Official IPL Auction Sources (2021-2026)")
+    print("\n[SCOUT//11] Recovering & Normalizing Official IPL Auction Sources (2021-2027)")
     if not args.skip_download:
         # Cached files are reused automatically unless --force-download is specified
         download_official_auction_sources(
-            seasons=(2021, 2022, 2023, 2024, 2025, 2026),
-            include_squads_for=(2021, 2022, 2023, 2024, 2025, 2026),
+            seasons=(2021, 2022, 2023, 2024, 2025, 2026, 2027),
+            include_squads_for=(2021, 2022, 2023, 2024, 2025, 2026, 2027),
             force=args.force_download,
         )
     if args.download_only:
@@ -448,7 +448,7 @@ def _run_recover_auctions(args: argparse.Namespace, db_path: Path) -> None:
         return
 
     rec_tables = normalize_official_auction_data(
-        seasons=(2021, 2022, 2023, 2024, 2025, 2026),
+        seasons=(2021, 2022, 2023, 2024, 2025, 2026, 2027),
         db_path=db_path if db_path.exists() else None,
     )
     if not args.no_save:
@@ -492,7 +492,7 @@ def _run_valuation(args: argparse.Namespace, db_path: Path) -> None:
     print("\n[SCOUT//11] Running Engine B3 (Player Valuation & Auction Economics)")
     if not args.no_save and (RAW_DIR / "iplt20" / "api").exists():
         rec_tables = normalize_official_auction_data(
-            seasons=(2021, 2022, 2023, 2024, 2025, 2026),
+            seasons=(2021, 2022, 2023, 2024, 2025, 2026, 2027),
             db_path=db_path if db_path.exists() else None,
         )
         written_rec = write_auction_recovery_outputs(tables=rec_tables, db_path=db_path)
@@ -554,7 +554,7 @@ def _run_franchise_intelligence(args: argparse.Namespace, db_path: Path) -> None
         seasons = [int(s) for s in args.backtest_seasons]
     elif args.season_from or args.season_to:
         start_y = int(args.season_from) if args.season_from else 2019
-        end_y = int(args.season_to) if args.season_to else 2026
+        end_y = int(args.season_to) if args.season_to else 2027
         seasons = list(range(start_y, end_y + 1))
 
     print(f"[SCOUT//11] Running Engine C (Franchise Intelligence) on {db_path}...")
@@ -660,7 +660,7 @@ def _run_squad_optimisation(args: argparse.Namespace, db_path: Path) -> None:
         seasons = [int(s) for s in args.backtest_seasons]
     elif args.season_from or args.season_to:
         start_y = int(args.season_from) if args.season_from else 2019
-        end_y = int(args.season_to) if args.season_to else 2026
+        end_y = int(args.season_to) if args.season_to else 2027
         seasons = list(range(start_y, end_y + 1))
 
     print(f"[SCOUT//11] Running Engine D (Squad Construction & Optimisation) on {db_path}...")

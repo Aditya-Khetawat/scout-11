@@ -497,3 +497,70 @@ def test_build_auction_training_data_integrates_recovered_without_mutating_legac
     non_sold = auc_df[auc_df["record_category"] != "SOLD"]
     assert not non_sold["is_valid_sold_price"].any()
     assert len(auc_df[auc_df["auction_year"] == 2025]) == 3  # 2 SOLD + 1 RETAINED_EXPLICIT (legacy 2025 superseded)
+
+
+def test_real_warehouse_ipl_2027_and_smat_2026_27_updates() -> None:
+    """Verify updated IPL 2027 pre-auction state and SMAT 2026-27 ingestion when live warehouse is present."""
+    import pytest
+    from scout11.config import PROCESSED_DIR
+
+    db_path = PROCESSED_DIR / "scout11.duckdb"
+    if not db_path.exists():
+        pytest.skip("Real scout11.duckdb warehouse not present in workspace")
+
+    con = duckdb.connect(str(db_path), read_only=True)
+    try:
+        purses_2027 = con.execute(
+            """
+            SELECT canonical_team, remaining_purse_lakh, unreconciled_purse_delta_lakh,
+                   pre_auction_retained_and_traded_count, players_bought_in_auction
+            FROM franchise_purse_accounting
+            WHERE auction_year = 2027
+            """
+        ).fetchdf()
+        assert len(purses_2027) == 10
+        assert (purses_2027["unreconciled_purse_delta_lakh"].abs() == 0.0).all()
+        assert float(purses_2027["remaining_purse_lakh"].sum()) == 29560.0
+        assert int(purses_2027["pre_auction_retained_and_traded_count"].sum()) == 184
+        assert int(purses_2027["players_bought_in_auction"].sum()) == 0
+
+        snaps_2027 = con.execute(
+            """
+            SELECT snapshot_type, completeness_status, squad_size, eligible_for_engine_c_pre_auction
+            FROM franchise_season_snapshots
+            WHERE playing_season = 2027
+            """
+        ).fetchdf()
+        assert len(snaps_2027) == 10
+        assert (snaps_2027["snapshot_type"] == "pre_auction").all()
+        assert (snaps_2027["completeness_status"] == "upcoming_pre_auction_official_bff").all()
+        assert not snaps_2027["eligible_for_engine_c_pre_auction"].any()
+
+        tx_2027 = con.execute(
+            """
+            SELECT transaction_type, COUNT(*) AS cnt
+            FROM franchise_player_transactions
+            WHERE playing_season = 2027
+            GROUP BY transaction_type
+            """
+        ).fetchdf()
+        tx_counts = dict(zip(tx_2027["transaction_type"], tx_2027["cnt"]))
+        assert tx_counts.get("RETAINED", 0) == 170
+        assert tx_counts.get("TRADED_IN", 0) == 14
+        assert tx_counts.get("RELEASED", 0) > 0
+        assert tx_counts.get("TRADED_OUT", 0) > 0
+
+        smat = con.execute(
+            """
+            SELECT COUNT(*) AS n_matches,
+                   COUNT(DISTINCT match_id) AS n_distinct,
+                   MAX(match_date) AS max_date
+            FROM matches
+            WHERE competition = 'sma' AND match_date >= '2026-11-14'
+            """
+        ).fetchdf()
+        assert int(smat.iloc[0]["n_matches"]) == int(smat.iloc[0]["n_distinct"])
+        assert int(smat.iloc[0]["n_matches"]) >= 104
+        assert str(smat.iloc[0]["max_date"]) >= "2026-11-24"
+    finally:
+        con.close()

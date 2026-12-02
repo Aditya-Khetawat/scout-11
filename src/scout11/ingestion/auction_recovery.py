@@ -26,12 +26,13 @@ OFFICIAL_AUCTION_DATE_OVERRIDES: dict[int, tuple[str, str]] = {
     2024: ("2023-12-19", "Dubai"),
     2025: ("2024-11-24", "Jeddah"),
     2026: ("2025-12-16", "Abu Dhabi"),
+    2027: ("2026-12-16", "Goa"),
 }
 
 
 def download_official_auction_sources(
-    seasons: tuple[int, ...] = (2021, 2022, 2023, 2024, 2025, 2026),
-    include_squads_for: tuple[int, ...] = (2021, 2022, 2023, 2024, 2025, 2026),
+    seasons: tuple[int, ...] = (2021, 2022, 2023, 2024, 2025, 2026, 2027),
+    include_squads_for: tuple[int, ...] = (2021, 2022, 2023, 2024, 2025, 2026, 2027),
     raw_dir: Path | None = None,
     manifest_path: Path | None = None,
     force: bool = False,
@@ -96,7 +97,7 @@ def _parse_crore_to_lakh(val: object) -> float | None:
 
 
 def normalize_official_auction_data(
-    seasons: tuple[int, ...] = (2021, 2022, 2023, 2024, 2025, 2026),
+    seasons: tuple[int, ...] = (2021, 2022, 2023, 2024, 2025, 2026, 2027),
     raw_dir: Path | None = None,
     manifest_path: Path | None = None,
     db_path: Path | None = None,

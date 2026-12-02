@@ -321,6 +321,42 @@ REGIME_SPEC_2019_2026: list[dict[str, Any]] = [
             "DC (+3.25 Cr), KKR (+6 Cr), and RR (+4 Cr) differentials to 0.00 Cr residual."
         ),
     },
+    {
+        "auction_year": 2027,
+        "playing_season": 2027,
+        "auction_date": "2026-12-16",
+        "venue": "Goa",
+        "auction_type": "mini",
+        "cycle_id": "2025_2027",
+        "cycle_year_index": 3,
+        "n_franchises": 10,
+        "official_purse_per_team_lakh": 13000.0,
+        "mini_auction_purse_increment_lakh": 500.0,
+        "applicable_salary_cap_per_team_lakh": 15700.0,
+        "match_fee_per_match_lakh": 7.5,
+        "includes_incremental_perf_pay": True,
+        "includes_match_fees": True,
+        "max_retention_count": 25,
+        "max_capped_retention_count": 20,
+        "max_uncapped_retention_count": 25,
+        "rtm_enabled": False,
+        "rtm_max_allowed": 0,
+        "retention_slab_rule": "mini_auction_rollover_carrying_2025_remaining_capped_slab_wedges",
+        "max_squad_size": 25,
+        "min_squad_size": 18,
+        "max_overseas_squad": 8,
+        "max_overseas_xi": 4,
+        "impact_player_active": True,
+        "special_draft_window": False,
+        "source_key": "iplt20_bff_2027_details",
+        "source_url": "https://www.iplt20.com/api/bff/auction/2027/details",
+        "source_type": "official_iplt20_gc_regulations_and_bff_api",
+        "confidence_classification": "official_primary",
+        "notes_and_assumptions": (
+            "130 Cr auction purse (+5 Cr); 157 Cr total salary cap (2025-27 GC release). Upcoming Goa mini-auction "
+            "(2026-12-16); 184 official retained & traded players recovered with 0.00 Cr residual across all 10 teams."
+        ),
+    },
 ]
 
 
@@ -354,7 +390,7 @@ def _compute_computed_retention_slab_diff_lakh(
     if not retained:
         return 0.0, "no_retentions"
 
-    if yr in (2025, 2026):
+    if yr in (2025, 2026, 2027):
         if yr == 2025:
             # In 2025, players paid >= 11 Cr are unambiguously capped slots; Harshit Rana & Ramandeep Singh (4 Cr)
             # were uncapped on Oct 31, 2024 retention deadline before later international caps flipped `capped=True`.
@@ -364,7 +400,7 @@ def _compute_computed_retention_slab_diff_lakh(
                 or float(p.get("winningBid") or 0.0) >= 11.0
             ]
         else:
-            # In 2026, only players who remained from the 2025 retained capped core still carry 2025 slab floors
+            # In 2026-2027, only players who remained from the 2025 retained capped core still carry 2025 slab floors
             core_names = retained_2025_capped_by_tm.get(tm, set())
             capped_core = [p for p in retained if str(p.get("displayName") or "").strip().lower() in core_names]
 
@@ -456,7 +492,7 @@ def build_franchise_and_league_finances(
 
     # Build SOLD RTM lookup per (yr, canonical_team) from official sold.json
     rtm_spend_map: dict[tuple[int, str], tuple[int, float]] = {}
-    for yr in (2021, 2022, 2023, 2024, 2025, 2026):
+    for yr in (2021, 2022, 2023, 2024, 2025, 2026, 2027):
         sp = r_dir / "iplt20" / "api" / str(yr) / "sold.json"
         if not sp.exists():
             continue

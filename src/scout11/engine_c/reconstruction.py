@@ -23,16 +23,16 @@ MODEL_VERSION_ENGINE_C = "engine_c_v1.0"
 B2_CMS_REF_YEAR = 2026
 
 FRANCHISE_CATALOG: list[dict[str, Any]] = [
-    {"franchise_id": "CSK", "franchise_name": "Chennai Super Kings", "first_season": 2008, "last_season": 2026, "historical_names": "Chennai Super Kings"},
-    {"franchise_id": "DC", "franchise_name": "Delhi Capitals", "first_season": 2008, "last_season": 2026, "historical_names": "Delhi Daredevils | Delhi Capitals"},
-    {"franchise_id": "GT", "franchise_name": "Gujarat Titans", "first_season": 2022, "last_season": 2026, "historical_names": "Gujarat Titans"},
-    {"franchise_id": "KKR", "franchise_name": "Kolkata Knight Riders", "first_season": 2008, "last_season": 2026, "historical_names": "Kolkata Knight Riders"},
-    {"franchise_id": "LSG", "franchise_name": "Lucknow Super Giants", "first_season": 2022, "last_season": 2026, "historical_names": "Lucknow Super Giants"},
-    {"franchise_id": "MI", "franchise_name": "Mumbai Indians", "first_season": 2008, "last_season": 2026, "historical_names": "Mumbai Indians"},
-    {"franchise_id": "PBKS", "franchise_name": "Punjab Kings", "first_season": 2008, "last_season": 2026, "historical_names": "Kings XI Punjab | Punjab Kings"},
-    {"franchise_id": "RCB", "franchise_name": "Royal Challengers Bengaluru", "first_season": 2008, "last_season": 2026, "historical_names": "Royal Challengers Bangalore | Royal Challengers Bengaluru"},
-    {"franchise_id": "RR", "franchise_name": "Rajasthan Royals", "first_season": 2008, "last_season": 2026, "historical_names": "Rajasthan Royals"},
-    {"franchise_id": "SRH", "franchise_name": "Sunrisers Hyderabad", "first_season": 2013, "last_season": 2026, "historical_names": "Sunrisers Hyderabad"},
+    {"franchise_id": "CSK", "franchise_name": "Chennai Super Kings", "first_season": 2008, "last_season": 2027, "historical_names": "Chennai Super Kings"},
+    {"franchise_id": "DC", "franchise_name": "Delhi Capitals", "first_season": 2008, "last_season": 2027, "historical_names": "Delhi Daredevils | Delhi Capitals"},
+    {"franchise_id": "GT", "franchise_name": "Gujarat Titans", "first_season": 2022, "last_season": 2027, "historical_names": "Gujarat Titans"},
+    {"franchise_id": "KKR", "franchise_name": "Kolkata Knight Riders", "first_season": 2008, "last_season": 2027, "historical_names": "Kolkata Knight Riders"},
+    {"franchise_id": "LSG", "franchise_name": "Lucknow Super Giants", "first_season": 2022, "last_season": 2027, "historical_names": "Lucknow Super Giants"},
+    {"franchise_id": "MI", "franchise_name": "Mumbai Indians", "first_season": 2008, "last_season": 2027, "historical_names": "Mumbai Indians"},
+    {"franchise_id": "PBKS", "franchise_name": "Punjab Kings", "first_season": 2008, "last_season": 2027, "historical_names": "Kings XI Punjab | Punjab Kings"},
+    {"franchise_id": "RCB", "franchise_name": "Royal Challengers Bengaluru", "first_season": 2008, "last_season": 2027, "historical_names": "Royal Challengers Bangalore | Royal Challengers Bengaluru"},
+    {"franchise_id": "RR", "franchise_name": "Rajasthan Royals", "first_season": 2008, "last_season": 2027, "historical_names": "Rajasthan Royals"},
+    {"franchise_id": "SRH", "franchise_name": "Sunrisers Hyderabad", "first_season": 2013, "last_season": 2027, "historical_names": "Sunrisers Hyderabad"},
 ]
 
 LEGACY_AUCTION_DATES: dict[int, str] = {
@@ -74,15 +74,15 @@ def reconstruct_franchise_squads(
     """Reconstruct pre-auction, post-auction, final-season squad snapshots and transaction logs (2019-2026)."""
     target_db = db_path or (PROCESSED_DIR / "scout11.duckdb")
     r_dir = raw_dir or RAW_DIR
-    target_seasons = sorted(seasons or [2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026])
+    target_seasons = sorted(seasons or [2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026, 2027])
 
     cpi_df = load_cpi_factors(raw_dir=r_dir, base_year=2024)
     cpi_map = {int(r.year): float(r.inflation_factor_2024) for r in cpi_df.itertuples()}
 
     # Always normalize directly from official BFF JSONs + current alias CSV so newly added verified aliases apply cleanly
-    rec_seasons = tuple(y for y in (2021, 2022, 2023, 2024, 2025, 2026) if y in target_seasons or (y + 1) in target_seasons)
+    rec_seasons = tuple(y for y in (2021, 2022, 2023, 2024, 2025, 2026, 2027) if y in target_seasons or (y + 1) in target_seasons)
     off_tables = normalize_official_auction_data(
-        seasons=rec_seasons or (2021, 2022, 2023, 2024, 2025, 2026),
+        seasons=rec_seasons or (2021, 2022, 2023, 2024, 2025, 2026, 2027),
         raw_dir=r_dir,
         db_path=target_db,
     )
@@ -224,6 +224,9 @@ def reconstruct_franchise_squads(
         for tm in active_teams:
             xi_sub = xi_df[(xi_df["playing_season"] == yr) & (xi_df["canonical_team"] == tm)].copy()
             played_pid_set = set(xi_sub["player_id"].astype(str))
+            off_tm_row = off_purses[(off_purses["auction_season"] == yr) & (off_purses["canonical_team"] == tm)] if not off_purses.empty else pd.DataFrame()
+            off_buy_cnt = int(off_tm_row.iloc[0]["players_bought"]) if not off_tm_row.empty else np.nan
+            is_upcoming_pre = False
 
             if is_official_bff_yr:
                 tm_off = off_by_yr_tm.get((yr, tm), pd.DataFrame())
@@ -235,8 +238,13 @@ def reconstruct_franchise_squads(
                 else:
                     pre_src = tm_off[tm_off["record_category"].isin(["RETAINED_EXPLICIT", "TRADED"])].copy()
                     buy_src = tm_off[tm_off["record_category"] == "SOLD"].copy()
-                    completeness_status = "complete_official_bff"
-                    eligible_c = True
+                    is_upcoming_pre = bool(yr >= 2027 and buy_src.empty and xi_sub.empty and (pd.isna(off_buy_cnt) or off_buy_cnt == 0))
+                    if is_upcoming_pre:
+                        completeness_status = "upcoming_pre_auction_official_bff"
+                        eligible_c = False
+                    else:
+                        completeness_status = "complete_official_bff"
+                        eligible_c = True
             else:
                 # 2019-2020: secondary outside_edge only (partial retainers, no official squad JSON)
                 oe_tm = oe_df[(oe_df["auction_year"] == yr) & (oe_df["canonical_team"] == tm)] if not oe_df.empty else pd.DataFrame()
@@ -479,43 +487,63 @@ def reconstruct_franchise_squads(
                         }
                     )
 
-            member_rows.extend(pre_members + post_members + final_members)
-            if is_official_bff_yr:
-                prior_post_keys_by_tm[(yr, tm)] = {
-                    (f"pid:{m['player_id']}" if m["player_id"] else (f"iid:{m['iplt20_player_id']}" if m["iplt20_player_id"] else f"nm:{m['player_name'].lower()}")): m
-                    for m in post_members
-                }
-
-            # Snapshot summary records (pre_auction, post_auction, final_season)
-            for st_name, st_dt, st_list in (
-                ("pre_auction", pre_date, pre_members),
-                ("post_auction", auc_date, post_members),
-                ("final_season", s_end, final_members),
-            ):
-                n_m = len(st_list)
-                n_ovs = sum(1 for m in st_list if m["is_overseas"] is True)
-                n_dom = sum(1 for m in st_list if m["is_overseas"] is False)
-                n_lnk = sum(1 for m in st_list if m["player_id"] is not None)
+            if is_upcoming_pre:
+                member_rows.extend(pre_members)
+                n_m = len(pre_members)
                 snap_rows.append(
                     {
                         "franchise_id": tm,
                         "playing_season": yr,
-                        "snapshot_type": st_name,
-                        "snapshot_date": st_dt,
+                        "snapshot_type": "pre_auction",
+                        "snapshot_date": pre_date,
                         "squad_size": n_m,
-                        "overseas_count": n_ovs,
-                        "domestic_count": n_dom,
-                        "linked_player_count": n_lnk,
-                        "linked_pct": round(100.0 * n_lnk / max(n_m, 1), 1) if n_m else np.nan,
-                        "known_spend_nominal_lakh": round(float(np.nansum([m["contract_price_lakh"] for m in st_list])), 2),
+                        "overseas_count": sum(1 for m in pre_members if m["is_overseas"] is True),
+                        "domestic_count": sum(1 for m in pre_members if m["is_overseas"] is False),
+                        "linked_player_count": sum(1 for m in pre_members if m["player_id"] is not None),
+                        "linked_pct": round(100.0 * sum(1 for m in pre_members if m["player_id"] is not None) / max(n_m, 1), 1) if n_m else np.nan,
+                        "known_spend_nominal_lakh": round(float(np.nansum([m["contract_price_lakh"] for m in pre_members])), 2),
                         "completeness_status": completeness_status,
                         "eligible_for_engine_c_pre_auction": eligible_c,
                         "model_version": MODEL_VERSION_ENGINE_C,
                     }
                 )
+            else:
+                member_rows.extend(pre_members + post_members + final_members)
+                if is_official_bff_yr:
+                    prior_post_keys_by_tm[(yr, tm)] = {
+                        (f"pid:{m['player_id']}" if m["player_id"] else (f"iid:{m['iplt20_player_id']}" if m["iplt20_player_id"] else f"nm:{m['player_name'].lower()}")): m
+                        for m in post_members
+                    }
+
+                # Snapshot summary records (pre_auction, post_auction, final_season)
+                for st_name, st_dt, st_list in (
+                    ("pre_auction", pre_date, pre_members),
+                    ("post_auction", auc_date, post_members),
+                    ("final_season", s_end, final_members),
+                ):
+                    n_m = len(st_list)
+                    n_ovs = sum(1 for m in st_list if m["is_overseas"] is True)
+                    n_dom = sum(1 for m in st_list if m["is_overseas"] is False)
+                    n_lnk = sum(1 for m in st_list if m["player_id"] is not None)
+                    snap_rows.append(
+                        {
+                            "franchise_id": tm,
+                            "playing_season": yr,
+                            "snapshot_type": st_name,
+                            "snapshot_date": st_dt,
+                            "squad_size": n_m,
+                            "overseas_count": n_ovs,
+                            "domestic_count": n_dom,
+                            "linked_player_count": n_lnk,
+                            "linked_pct": round(100.0 * n_lnk / max(n_m, 1), 1) if n_m else np.nan,
+                            "known_spend_nominal_lakh": round(float(np.nansum([m["contract_price_lakh"] for m in st_list])), 2),
+                            "completeness_status": completeness_status,
+                            "eligible_for_engine_c_pre_auction": eligible_c,
+                            "model_version": MODEL_VERSION_ENGINE_C,
+                        }
+                    )
 
             # Reconcile against official teams.json & franchise_purse_accounting
-            off_tm_row = off_purses[(off_purses["auction_season"] == yr) & (off_purses["canonical_team"] == tm)] if not off_purses.empty else pd.DataFrame()
             fr_tm_row = fr_acct_df[(fr_acct_df["auction_year"] == yr) & (fr_acct_df["canonical_team"] == tm)] if not fr_acct_df.empty else pd.DataFrame()
 
             off_tot = int(off_tm_row.iloc[0]["total_players"]) if not off_tm_row.empty else np.nan
@@ -538,24 +566,28 @@ def reconstruct_franchise_squads(
                     "traded_in_count": sum(1 for m in pre_members if m["acquisition_method"] == "TRADED_IN"),
                     "released_vs_prior_count": rel_cnt if is_official_bff_yr and prev_map else np.nan,
                     "traded_out_vs_prior_count": trd_out_cnt if is_official_bff_yr and prev_map else np.nan,
-                    "post_auction_count": len(post_members),
+                    "post_auction_count": 0 if is_upcoming_pre else len(post_members),
                     "official_post_auction_total": off_tot,
                     "auction_bought_count": len(bought_members),
                     "official_players_bought": off_buy,
                     "rtm_acquired_count": sum(1 for m in bought_members if m["acquisition_method"] == "RTM_ACQUIRED"),
-                    "post_auction_overseas_count": sum(1 for m in post_members if m["is_overseas"] is True),
+                    "post_auction_overseas_count": sum(1 for m in pre_members if m["is_overseas"] is True) if is_upcoming_pre else sum(1 for m in post_members if m["is_overseas"] is True),
                     "official_overseas_count": off_ovs,
-                    "post_auction_linked_pct": round(100.0 * post_lnk / max(len(post_members), 1), 1) if post_members else 0.0,
+                    "post_auction_linked_pct": round(100.0 * pre_lnk / max(len(pre_members), 1), 1) if is_upcoming_pre else (round(100.0 * post_lnk / max(len(post_members), 1), 1) if post_members else 0.0),
                     "exact_official_squad_parity": size_match,
-                    "final_season_count": len(final_members),
+                    "final_season_count": 0 if is_upcoming_pre else len(final_members),
                     "cricsheet_xi_players_count": len(played_pid_set),
                     "in_season_replacement_appearances": in_season_rep_cnt,
                     "unreconciled_purse_delta_lakh": unrec_d,
                     "purse_reconciliation_status": rec_st,
                     "completeness_notes": (
-                        "Official BFF pre/post squad exact parity; in-season additions tracked strictly in final_season."
-                        if is_official_bff_yr
-                        else "Official BFF teams/squad endpoints unavailable (HTTP 404); secondary inferred retentions miss unplayed squad depth -> excluded from pre-auction intelligence."
+                        f"Official BFF {yr} pre-auction retained/traded/released squads recovered; auction ({auc_date}) upcoming."
+                        if is_upcoming_pre
+                        else (
+                            "Official BFF pre/post squad exact parity; in-season additions tracked strictly in final_season."
+                            if is_official_bff_yr
+                            else "Official BFF teams/squad endpoints unavailable (HTTP 404); secondary inferred retentions miss unplayed squad depth -> excluded from pre-auction intelligence."
+                        )
                     ),
                     "model_version": MODEL_VERSION_ENGINE_C,
                 }

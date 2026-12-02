@@ -183,3 +183,64 @@ def test_ingestion_warehouse_and_baselines(tmp_path: Path) -> None:
     bowl_df = compute_bowling_baselines("ipl", min_balls=1, db_path=db_path)
     assert list(bowl_df["player_id"]) == ["kuldeep1"]
     assert int(bowl_df.iloc[0]["wickets"]) == 1
+
+
+def test_repeated_ingestion_and_duplicate_entries_are_deduplicated(tmp_path: Path, monkeypatch) -> None:
+    """Re-ingesting SMAT after new matches arrive must never duplicate existing matches or balls."""
+    import scout11.ingestion.cricsheet as cricsheet_mod
+
+    raw_dir = tmp_path / "raw"
+    proc_dir = tmp_path / "processed"
+    (raw_dir / "cricsheet").mkdir(parents=True)
+    proc_dir.mkdir(parents=True)
+
+    (raw_dir / "cricsheet" / "people.csv").write_text(
+        "identifier,name,unique_name,key_cricinfo\n"
+        "ba607b88,V Kohli,Virat Kohli,253802\n"
+        "patidar1,R Patidar,Rajat Patidar,823703\n"
+        "rahul123,KL Rahul,KL Rahul,422108\n"
+        "kuldeep1,Kuldeep Yadav,Kuldeep Yadav,559235\n",
+        encoding="utf-8",
+    )
+
+    m1 = _sample_match_json()
+    m2 = _sample_match_json()
+    m2["info"]["dates"] = ["2026-11-24"]
+    m2["info"]["season"] = "2026/27"
+
+    zip_path = raw_dir / "cricsheet" / "sma_json.zip"
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        zf.writestr("1473450.json", json.dumps(m1))
+        zf.writestr("nested/1473450.json", json.dumps(m1))  # duplicate match stem in archive
+        zf.writestr("1473451.json", json.dumps(m2))
+
+    tables = ingest_competition_zip(zip_path, "sma")
+    assert tables["matches"].height == 2
+    assert tables["deliveries"].height == 12
+    assert tables["appearances"].height == 8
+
+    monkeypatch.setattr(cricsheet_mod, "RAW_DIR", raw_dir)
+    monkeypatch.setattr(cricsheet_mod, "PROCESSED_DIR", proc_dir)
+
+    out1 = cricsheet_mod.run_ingestion(["sma"], skip_download=True)
+    assert pl.read_parquet(out1["matches"]).height == 2
+    assert pl.read_parquet(out1["deliveries"]).height == 12
+
+    # Simulate post-final re-ingestion adding one new match while keeping earlier matches in the zip.
+    m3 = _sample_match_json()
+    m3["info"]["dates"] = ["2026-12-06"]
+    m3["info"]["season"] = "2026/27"
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        zf.writestr("1473450.json", json.dumps(m1))
+        zf.writestr("nested/1473450.json", json.dumps(m1))
+        zf.writestr("1473451.json", json.dumps(m2))
+        zf.writestr("1473452.json", json.dumps(m3))
+
+    out2 = cricsheet_mod.run_ingestion(["sma"], skip_download=True)
+    assert pl.read_parquet(out2["matches"]).height == 3
+    assert pl.read_parquet(out2["deliveries"]).height == 18
+    assert pl.read_parquet(out2["player_match_appearances"]).height == 12
+
+    db_path = build_duckdb_warehouse(processed_dir=proc_dir, raw_dir=raw_dir)
+    dq = run_data_quality_checks(db_path)
+    assert dq["duplicate_match_ids"] == 0

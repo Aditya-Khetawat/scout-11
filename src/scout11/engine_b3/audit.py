@@ -22,7 +22,7 @@ def _norm_name(name: object) -> str:
 
 
 def load_cpi_factors(raw_dir: Path | None = None, base_year: int = 2024) -> pd.DataFrame:
-    """Load India CPI factors and extend transparently to 2026 via trailing CAGR."""
+    """Load India CPI factors and extend transparently to 2027 via trailing CAGR."""
     r_dir = raw_dir or RAW_DIR
     cpi_path = r_dir / "outside_edge" / "india_cpi.csv"
     if cpi_path.exists():
@@ -44,13 +44,13 @@ def load_cpi_factors(raw_dir: Path | None = None, base_year: int = 2024) -> pd.D
     base_cpi = float(base_row["cpi"].iloc[0]) if not base_row.empty else float(df["cpi"].iloc[-1])
 
     max_yr = int(df["year"].max())
-    if max_yr < 2026 and len(df) >= 2:
+    if max_yr < 2027 and len(df) >= 2:
         prev_cpi = float(df["cpi"].iloc[-2])
         last_cpi = float(df["cpi"].iloc[-1])
         growth = np.clip(last_cpi / max(prev_cpi, 1e-6), 1.01, 1.12)
         extra_rows = []
         cur = last_cpi
-        for yr in range(max_yr + 1, 2027):
+        for yr in range(max_yr + 1, 2028):
             cur = cur * growth
             extra_rows.append({"year": yr, "cpi": round(cur, 2), "is_cpi_extrapolated": True})
         df = pd.concat([df, pd.DataFrame(extra_rows)], ignore_index=True)
@@ -337,11 +337,11 @@ def build_auction_training_data(
 
     frames: list[pd.DataFrame] = []
 
-    # 1. Recovered official IPLT20 records (2024, 2025, 2026) when cached locally under raw_dir/iplt20/api
+    # 1. Recovered official IPLT20 records (2024-2027) when cached locally under raw_dir/iplt20/api
     from scout11.ingestion.auction_recovery import normalize_official_auction_data
 
     official_tables = normalize_official_auction_data(
-        seasons=(2024, 2025, 2026),
+        seasons=(2024, 2025, 2026, 2027),
         raw_dir=r_dir,
         db_path=target_db,
     )

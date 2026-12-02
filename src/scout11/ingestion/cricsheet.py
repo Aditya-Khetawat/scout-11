@@ -506,10 +506,14 @@ def ingest_competition_zip(zip_path: Path, competition: str) -> dict[str, pl.Dat
     appearances: list[dict[str, Any]] = []
     aliases: list[dict[str, Any]] = []
 
+    seen_match_ids: set[str] = set()
     with zipfile.ZipFile(zip_path, "r") as zf:
         json_names = sorted(n for n in zf.namelist() if n.endswith(".json"))
         for name in json_names:
             match_id = f"{competition}_{Path(name).stem}"
+            if match_id in seen_match_ids:
+                continue
+            seen_match_ids.add(match_id)
             raw_bytes = zf.read(name)
             match_data = json.loads(raw_bytes.decode("utf-8"))
             m_row, d_rows, a_rows, al_rows = parse_match_json(match_data, match_id, competition)
@@ -519,9 +523,19 @@ def ingest_competition_zip(zip_path: Path, competition: str) -> dict[str, pl.Dat
             aliases.extend(al_rows)
 
     return {
-        "matches": pl.DataFrame(matches, schema=MATCHES_SCHEMA),
-        "deliveries": pl.DataFrame(deliveries, schema=DELIVERIES_SCHEMA),
-        "appearances": pl.DataFrame(appearances, schema=APPEARANCES_SCHEMA),
+        "matches": pl.DataFrame(matches, schema=MATCHES_SCHEMA).unique(
+            subset=["match_id"], keep="last", maintain_order=True
+        ),
+        "deliveries": pl.DataFrame(deliveries, schema=DELIVERIES_SCHEMA).unique(
+            subset=["match_id", "innings", "over_idx", "ball_in_over"],
+            keep="last",
+            maintain_order=True,
+        ),
+        "appearances": pl.DataFrame(appearances, schema=APPEARANCES_SCHEMA).unique(
+            subset=["match_id", "canonical_team", "player_name"],
+            keep="last",
+            maintain_order=True,
+        ),
         "aliases": pl.DataFrame(aliases, schema=ALIASES_SCHEMA).unique(
             subset=["player_id", "alias_name", "competition"]
         ),
@@ -564,7 +578,21 @@ def run_ingestion(
         ("player_aliases", all_aliases),
     ]:
         combined = pl.concat(frames, how="diagonal_relaxed")
-        if name == "player_aliases":
+        if name == "matches":
+            combined = combined.unique(subset=["match_id"], keep="last", maintain_order=True)
+        elif name == "deliveries":
+            combined = combined.unique(
+                subset=["match_id", "innings", "over_idx", "ball_in_over"],
+                keep="last",
+                maintain_order=True,
+            )
+        elif name == "player_match_appearances":
+            combined = combined.unique(
+                subset=["match_id", "canonical_team", "player_name"],
+                keep="last",
+                maintain_order=True,
+            )
+        elif name == "player_aliases":
             combined = combined.unique(subset=["player_id", "alias_name", "competition"])
         dest = PROCESSED_DIR / f"{name}.parquet"
         combined.write_parquet(dest)
