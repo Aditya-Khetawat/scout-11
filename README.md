@@ -42,6 +42,12 @@ Local-first IPL & T20 cricket scouting, player valuation, auction intelligence, 
   - Paired-CRN Monte Carlo marginal player valuation (`E[Squad After - Before]`), `4-in-XI` / `8-in-squad` overseas constraint enforcement, B3.1 Model A/D valuation without price circularity & explainable per-franchise rankings (`valuation.py`)
   - Chronological squad-gap demand, counterfactual buyer-vs-other, and selection-aware validation (`validation.py`)
   - Research report & figures in [docs/research/franchise_intelligence.md](docs/research/franchise_intelligence.md).
+- **Engine D — Squad Construction & Optimisation** (`src/scout11/engine_d/`):
+  - Season-specific rule contracts (`2019–2026` completeness gating, Impact Player 2023+ provenance, `validate_squad_feasibility` / `validate_xi_feasibility`, `constraints.py`)
+  - Pre-cutoff candidate pool loader & Common Random Numbers scenario generator (`scenarios.py`)
+  - Non-double-counting scenario XI + diminishing-returns depth objective (`objective.py`)
+  - Two-Tier HiGHS MILP Squad Constructor (`squad_optimizer.py`), separate Playing XI MILP (`xi_optimizer.py`), multi-strategy alternatives (`alternatives.py`), chronological backtesting & sensitivity analysis (`validation.py`)
+  - Research report & figures in [docs/research/squad_optimisation.md](docs/research/squad_optimisation.md).
 
 - **Data Sources & Attribution**:
   - **Ball-by-ball & People Register**: [Cricsheet](https://cricsheet.org/) (licensed under [ODC-By](https://cricsheet.org/about/)).
@@ -76,7 +82,10 @@ python scripts/run_pipeline.py --engine valuation
 # 7. Run Engine C (Franchise Intelligence & Marginal Valuation)
 python scripts/run_pipeline.py --engine franchise-intelligence
 
-# 8. Run tests & statistical validation
+# 8. Run Engine D (Squad Construction & Playing XI Optimisation)
+python scripts/run_pipeline.py --engine squad-optimisation
+
+# 9. Run tests & statistical validation
 python -m pytest -v
 python scripts/validate_engine_a.py
 ```

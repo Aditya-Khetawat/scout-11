@@ -200,6 +200,32 @@ Recovered directly from SHA-256 checksummed `iplt20.com` Next.js BFF API snapsho
 ### `franchise_intelligence_validation`
 - **Grain**: `(validation_layer, slice_type, slice_value)` (`66` validation rows across `squad_gap_role_demand`, `counterfactual_pool_spread`, `counterfactual_buyer_vs_others`, and `realized_selection_aware_fit`, sliced overall, by mega/mini cycle, season, role, nationality, and individual franchise).
 
+## Engine D Output Tables (`data/processed/squad_*.parquet` + `optimised_*.parquet` + `scout11.duckdb`)
+
+### `squad_optimisation_runs`
+- **Grain**: `(playing_season, franchise_id, strategy_name)` (`248` rows across `2019–2026`: `232` strategy runs across `58` eligible `2021–2026` franchise-seasons plus `16` explicitly quarantined `2019–2020` `skipped_ineligible` audit rows). Preserves `decision_cutoff`, `constraints_version`, `model_version`, `seed`, `pool_mode`, excluded counts (`excluded_unresolved_identity`, `excluded_missing_projection`), `purse_reconciliation_status`, `solver_status`, `is_feasible`, `objective_rar`, `cvar_20_rar`, and `runtime_ms`.
+
+### `optimised_squads`
+- **Grain**: `(run_id)` (`232` rows). Summarizes squad composition (`squad_size`, `incumbents_count`, `new_signings_count`, `overseas_count`, `wicketkeeper_count`, `viable_bowlers_count`, `roles_covered_count`), auction expenditure & remaining purse, scenario team expectation/uncertainty (`expected_team_rar`, `expected_xi_rar`, `expected_depth_insurance_rar`, `rar_sd`, `rar_p10`, `rar_p50`, `rar_p90`, `cvar_20_rar`, `injury_downside_rar`), `role_balance_penalty`, `squad_weaknesses`, and `failure_reasons`.
+
+### `optimised_squad_players`
+- **Grain**: `(run_id, player_key)` (`5,365` rows). Selected squad roster per run separating `is_fixed_incumbent`, `selected_for_primary_xi`, `acquisition_source`, `projection_status`, ex-ante `decision_cost_nominal_lakh` / `cost_p80_nominal_lakh` / `cost_source`, B2 `prob_appear_mean`, B3 `cond_total_rar_mean`, and Engine C `ec_marginal_rar`.
+
+### `xi_optimisation_runs` & `optimised_playing_xis` & `optimised_xi_players`
+- **`xi_optimisation_runs`** (`232` rows): Independent Playing XI MILP audit per squad including `impact_player_active` and explicit `impact_player_status` (`unsupported_not_in_season_rules` for `2021–2022` vs `supported_12th_impact_sub_evaluated` for `2023–2026`).
+- **`optimised_playing_xis`** (`232` rows): Validated `11`-player XI summary (`xi_size`, `xi_overseas_count`, `xi_wicketkeepers`, `xi_projected_overs_per_match`, `xi_viable_bowlers`, `xi_batting_units`, `xi_expected_rar`, `xi_cvar_20_rar`, optional `impact_sub_player_name` & `impact_sub_delta_rar`).
+- **`optimised_xi_players`** (`2,552` rows): Ordered 11-player starter selections (`slot_order` `1..11`) with individual `xi_expected_contribution_rar`.
+
+### `squad_alternative_comparison`
+- **Grain**: `(playing_season, franchise_id, strategy_name)` (`232` rows). Side-by-side comparison across `expected_value`, `risk_adjusted`, `balanced_depth`, and `cost_efficient` with deltas vs EV (`delta_ev_rar_vs_ev_strategy`, `delta_cvar20_vs_ev_strategy`, `delta_spend_vs_ev_strategy_lakh`), `p80_purse_safe`, `jaccard_buys_vs_ev`, `excluded_candidates_notes`, `assumption_sensitivity_notes`, and `tradeoff_summary`.
+
+### `squad_optimisation_validation`
+- **Grain**: `(playing_season, franchise_id, method_name)` (`522` rows across `58` eligible franchise-seasons × `9` strategies/benchmarks: `4` Engine D alternatives, `actual_historical`, `baseline_greedy_intrinsic`, `baseline_greedy_marginal_c`, `baseline_greedy_cost_eff`, and `baseline_random_feasible`), recording ex-ante RAR/CVaR/spend, feasibility rate, role coverage, and strictly separated descriptive matched realized outcomes.
+
+### `squad_optimisation_sensitivity`
+- **Grain**: `(franchise_id, playing_season, perturbation_name)` (`88` rows across `11` representative mega/mini franchise-seasons × `8` systematic perturbations), tracking `is_feasible`, `solver_status`, `jaccard_buys_vs_baseline`, `ev_rar_delta_vs_baseline` (evaluated under fixed baseline scenarios), and `sensitive_dropped_players` / `sensitive_added_players`.
+
+
 
 
 
