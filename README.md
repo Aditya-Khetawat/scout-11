@@ -29,12 +29,13 @@ Local-first IPL & T20 cricket scouting, player valuation, auction intelligence, 
   - Layer B conditional rate-skill 6-model ladder with experience-split parsimonious rookie shrinkage & conformal intervals (`skill_models.py`)
   - Layer C Monte Carlo uncertainty propagation (`projections.py`) & expanding-window backtesting (`backtest.py`)
   - Research report & figures in [docs/research/future_performance_projection.md](docs/research/future_performance_projection.md).
-- **Engine B3 — Player Valuation & Auction Economics** (`src/scout11/engine_b3/`):
+- **Engine B3 & B3.1 — Player Valuation, Purse Regimes & Auction Economics** (`src/scout11/engine_b3/`):
   - Auction standardization, homonym-guarded identity resolution, CPI normalization & empirical runs-per-win (`audit.py`)
+  - Historical 2019–2026 financial regimes, salary-cap vs purse separation & BCCI retention-slab accounting (`financial_regimes.py`)
   - Role-specific replacement benchmarks & ex-ante Monte Carlo RAR decomposition (`contribution.py`)
-  - Price-free WAR, Contribution Index & uniform macro shadow-price conversion with sensitivity matrix (`valuation.py`)
-  - Independent `SOLD`-only log-price models (`model_price_gbr`, `model_price_ridge`), `UNSOLD` selection checks & hidden-talent backtesting (`market_model.py`, `backtest.py`)
-  - Research report & figures in [docs/research/player_valuation_and_auction_economics.md](docs/research/player_valuation_and_auction_economics.md).
+  - Price-free WAR, Contribution Index & comparative monetary regime models A–E (`valuation.py`, `monetary_models.py`)
+  - Independent `SOLD`-only log-price & regime-aware models, `UNSOLD` selection checks, preliminary franchise WTP & hidden-talent backtesting (`market_model.py`, `backtest.py`)
+  - Research reports in [docs/research/player_valuation_and_auction_economics.md](docs/research/player_valuation_and_auction_economics.md), [docs/research/auction_data_recovery_and_completeness.md](docs/research/auction_data_recovery_and_completeness.md), and [docs/research/auction_economics_and_purse_calibration.md](docs/research/auction_economics_and_purse_calibration.md).
 
 - **Data Sources & Attribution**:
   - **Ball-by-ball & People Register**: [Cricsheet](https://cricsheet.org/) (licensed under [ODC-By](https://cricsheet.org/about/)).

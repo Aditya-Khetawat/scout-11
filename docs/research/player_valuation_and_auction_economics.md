@@ -224,6 +224,8 @@ Rankings are **invariant** to `runs_per_win`, macro spend deflation (`CPI` vs `I
 
 ---
 
+> **B3.1 Extension**: See [auction_economics_and_purse_calibration.md](auction_economics_and_purse_calibration.md) for the full 2019–2026 financial regime dataset (`auction_financial_regimes`), retention-slab vs remuneration reconciliation (`franchise_purse_accounting`, resolving `2025` `10/10` and `2026` `10/10` franchises to exact `0.00 Cr` residual), comparative monetary valuation Models A–E (`monetary_regime_valuations`), and regime-aware market price calibration (`model_price_regime_baseprice_gbr`).
+
 ## 12. Limitations
 
 1. **Remaining unlinked domestic rookies & `2026` retention gap**: Official `2024` (`94.4%` `SOLD`) and `2025` (`97.3%` `SOLD`) records leave `9` uncapped domestic rookie buys unlinked because they are absent from Cricsheet `people.csv`, and `2026` official recovery includes `SOLD`/`UNSOLD` without `2026` pre-auction retentions.
