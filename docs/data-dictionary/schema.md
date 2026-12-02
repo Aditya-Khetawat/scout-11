@@ -104,6 +104,18 @@ Loaded from `data/raw/outside_edge/` when available:
 - **Grain**: `(layer, target_name, conditioning_scope, slice_type, slice_value, model_name)` (`2,075` metric rows).
 - **Key columns**: `n_predictions`, `mae`, `rmse`, `brier_score`, `log_loss`, `roc_auc`, `spearman_rho`, `pearson_r`, `coverage_80`, `coverage_90`, `model_version`.
 
+## Official Recovered Auction Tables (`data/processed/auction_official_*.parquet` + `scout11.duckdb`)
+
+Recovered directly from SHA-256 checksummed `iplt20.com` Next.js BFF API snapshots (`data/raw/iplt20/api/{2024,2025,2026}/`):
+
+### `auction_official_records`
+- **Grain**: `(auction_season, record_category, iplt20_player_id)` (`1,495` rows across `2024`–`2026`).
+- **Key columns**: `player_id` (canonical Cricsheet ID via `link_auction_players`), `identity_link_tier`, `ambiguous_identity_flag`, `manual_review_reason`, `iplt20_player_id`, `cricviz_id`, `player_name`, `age_at_auction`, `auction_season`, `playing_season`, `auction_date` (with `2025` CMS typo `"2026-11-24"` corrected to `"2024-11-24"` via `date_provenance_note`), `auction_venue`, `record_category` (`SOLD`, `UNSOLD`, `RETAINED_EXPLICIT`, `TRADED`), `acquisition_type`, `canonical_team` (`NULL` on `UNSOLD`), `nationality`, `nationality_country`, `is_overseas`, `capped_status`, `rtm_used`, `auction_role`, `base_price_lakh`, `final_price_lakh` (`SOLD` only), `retention_price_lakh` (`RETAINED_EXPLICIT`/`TRADED` only), `source`, `source_url`, `source_type`, `retrieved_at_utc`, `source_sha256`, `confidence_tier` (`official_primary`), `model_version`.
+
+### `auction_official_team_purses`
+- **Grain**: `(auction_season, canonical_team)` (`30` franchise-seasons across `2024`–`2026`).
+- **Key columns**: `playing_season`, `auction_date`, `auction_venue`, `team_name`, `iplt20_team_id`, `purse_total_lakh`, `purse_spent_lakh`, `purse_remaining_lakh`, `total_players`, `players_bought`, `capped_players`, `uncapped_players`, `overseas_players`, provenance columns, `model_version`.
+
 ## Engine B3 Output Tables (`data/processed/*.parquet` + `scout11.duckdb` views)
 
 ### `replacement_level_estimates`
@@ -119,19 +131,19 @@ Loaded from `data/raw/outside_edge/` when available:
 - **Key columns**: `runs_per_win`, `implied_2024_lakh_per_war`, `implied_2024_lakh_per_run`, `conversion_source`, `cond_war_{mean,sd,p10,p50,p90}`, `uncond_war_{mean,sd,p10,p50,p90}`, `intrinsic_contribution_index`, `intrinsic_value_2024_lakh_{mean,sd,p10,p50,p90}`, `actual_total_war`, `model_version`.
 
 ### `auction_price_training_data`
-- **Grain**: Standardized auction/retention/unsold/non-auction acquisition record (`3,017` rows, `2008`–`2026`).
-- **Key columns**: `player_id` (canonical Cricsheet ID via multi-tier deterministic linkage with homonym guards), `oe_player_id`, `player_name`, `auction_year`, `canonical_team`, `record_category` (`SOLD`, `UNSOLD`, `RETAINED_EXPLICIT`, `RETAINED_INFERRED`, `NON_AUCTION`), `nominal_price_lakh` (scrubbed `NaN` on `UNSOLD`), `is_valid_sold_price`, `cpi`, `inflation_factor_2024`, `is_cpi_extrapolated`, `real_price_2024_lakh`, `log_real_price`, `market_index_to_2023`, `prior_real_price_2024_lakh`, `identity_link_tier`, `model_version`.
+- **Grain**: Standardized auction/retention/unsold/non-auction acquisition record (`4,389` rows across `2008`–`2026`, integrating primary `official_iplt20_bff_api` `2024`–`2026` records ahead of legacy `outside_edge`).
+- **Key columns**: `player_id` (canonical Cricsheet ID via multi-tier deterministic linkage including verified alias CSV and homonym guards), `oe_player_id`, `iplt20_player_id`, `cricviz_id`, `player_name`, `auction_year`, `auction_date`, `playing_season`, `date_provenance_note`, `canonical_team`, `record_category` (`SOLD`, `UNSOLD`, `RETAINED_EXPLICIT`, `RETAINED_INFERRED`, `TRADED`, `NON_AUCTION`), `nominal_price_lakh` (scrubbed `NaN` on `UNSOLD`), `is_valid_sold_price`, `cpi`, `inflation_factor_2024`, `is_cpi_extrapolated`, `real_price_2024_lakh`, `log_real_price`, `market_index_to_2023`, `prior_real_price_2024_lakh`, `identity_link_tier`, `ambiguous_identity_flag`, `manual_review_reason`, `source`, `source_url`, `source_type`, `retrieved_at_utc`, `confidence_tier`, `model_version`.
 
 ### `auction_price_predictions`
-- **Grain**: `(player_id, target_season, model_name)` (`48,656` OOS market predictions across `2019, 2020, 2021, 2022, 2023, 2026`). Never consumes B3 intrinsic values.
+- **Grain**: `(player_id, target_season, model_name)` (`69,948` OOS market predictions across all `8` seasons `2019`–`2026`). Never consumes B3 intrinsic values.
 - **Key columns**: `auction_year`, `record_category`, `actual_real_price_2024_lakh`, `actual_log_real_price`, `predicted_log_real_price`, `predicted_price_2024_lakh`, `pred_price_ci_lower_80`, `pred_price_ci_upper_80`, `pred_price_ci_lower_90`, `pred_price_ci_upper_90`, `model_version`.
 
 ### `player_market_mispricing`
-- **Grain**: `(player_id, target_season)` (`12,164` rows across `2019, 2020, 2021, 2022, 2023, 2026`).
+- **Grain**: `(player_id, target_season)` (`17,487` rows across `2019`–`2026`).
 - **Key columns**: `price_model_selected`, `intrinsic_value_2024_lakh_mean`, `predicted_price_2024_lakh`, `actual_real_price_2024_lakh`, `predicted_value_surplus_lakh`, `surplus_{p10,p50,p90}`, `realized_price_surplus_lakh`, `value_to_pred_price_ratio`, `value_to_actual_price_ratio`, `prob_undervalued_vs_pred`, `prob_undervalued_vs_actual`, `comparison_reliability`, `model_version`.
 
 ### `valuation_validation`
-- **Grain**: Unified validation & sensitivity ledger (`211` rows across `layer_ab_contribution`, `layer_c_market_price`, `layer_c_sale_selection`, `layer_d_hidden_talent`, `layer_b_sensitivity`).
+- **Grain**: Unified validation & sensitivity ledger (`266` rows across `layer_ab_contribution`, `layer_c_market_price`, `layer_c_sale_selection`, `layer_d_hidden_talent`, `layer_b_sensitivity`).
 
 
 

@@ -17,25 +17,26 @@ SCOUT//11 strictly separates eight distinct analytical quantities so historical 
 
 ---
 
-## 2. Data Coverage Audit (`outside_edge` + Canonical Linkage)
+## 2. Data Coverage Audit (`outside_edge` + Official `iplt20.com` Recovery)
 
-Before fitting any economic or auction model, we audited `auction_all_years.parquet`, `retained_players.csv`, `non_auction_acquisitions.csv`, `india_cpi.csv`, `ipl_cricsheet_registry.csv`, `name_aliases.csv`, `player_registry.csv`, and `people.csv`:
+Historically, `outside_edge` left **2024 completely empty (`0` rows)**, carried only `46` retained records for **2025**, and lacked `UNSOLD` records outside `2021`. Recovering official `iplt20.com` auction snapshots (`2024–2026`; see detailed provenance & purse audit in [auction_data_recovery_and_completeness.md](auction_data_recovery_and_completeness.md)) produces a unified **`4,389`-row** dataset (`2008`–`2026`):
 
 | Category (`record_category`) | Total Rows | Linked to Canonical `player_id` | % Linked | Valid Paid Auction Prices (`is_valid_sold_price`) | Non-Null CPI-2024 Price Rows | Treatment in Engine B3 |
 |---|---:|---:|---:|---:|---:|---|
-| `SOLD` | 1,434 | 1,310 | 91.4% | **1,433** (`1` missing in 2011) | 1,433 | Used for chronological log-price regression |
+| `SOLD` | 1,688 | 1,563 | 92.6% | **1,687** (`1` missing in 2011) | 1,687 | Used for chronological log-price regression (`2024`: 72 / ₹230.45 Cr; `2025`: 182 / ₹639.15 Cr; `2026`: 77 / ₹215.45 Cr) |
+| `UNSOLD` (`2021, 2024–2026`) | 1,016 | 749 | 73.7% | **0** *(51 scrubbed in `2021`)* | **0** | Official unsold lots recovered for `2024` (`260`), `2025` (`393`), `2026` (`292`); `nominal_price_lakh = NaN` |
 | `RETAINED_INFERRED` | 990 | 987 | 99.7% | 0 | 708 | Excluded from `SOLD` price training (retention lag history only) |
-| `RETAINED_EXPLICIT` | 133 | 130 | 97.7% | 0 | 133 | Explicit mega-cycle retention slabs (`2011, 2014, 2018, 2022, 2025`); excluded from auction clearing |
 | `NON_AUCTION` | 389 | 389 | 100.0% | 0 | 0 | Injury/replacement/trade signings; excluded from auction clearing |
-| `UNSOLD` (`2021` only) | 71 | 65 | 91.5% | **0** *(51 scrubbed)* | **0** | `51/71` carried spurious non-null `final_price_lakh` (`max = 1500`); **scrubbed to `NaN`** |
-| **Combined Standardized Pool** | **3,017** | **2,881** | **95.5%** | **1,433** | **2,274** | Strict category isolation |
+| `RETAINED_EXPLICIT` | 299 | 299 | 100.0% | 0 | 299 | Explicit cycle retentions (`2011, 2014, 2018, 2022, 2024, 2025`); excluded from auction clearing |
+| `TRADED` (`2024`) | 7 | 7 | 100.0% | 0 | 7 | Official pre-2024 trades (`Hardik Pandya`, `Cameron Green`, etc.); excluded from auction clearing |
+| **Combined Standardized Pool** | **4,389** | **3,994** | **91.0%** | **1,687** | **2,701** | Strict category isolation |
 
 ### Key Audit Findings & Corrections Applied
-1. **Year coverage gaps**: `2024` has **zero** auction records in `auction_all_years.parquet`; `2025` contains **only `46` `RETAINED_EXPLICIT` rows (`0` SOLD)**; `2026` (`wikipedia_2026`) contains **`77` `SOLD` rows (`0` RETAINED)**. `UNSOLD` records appear **only in `2021` (`71` rows)**—absence from the table in any other year never implies unsold.
+1. **Official `2024`–`2026` recovery (`auction_recovery.py`)**: Integrated primary `iplt20.com` BFF snapshots (`2024`: `72` sold / ₹230.45 Cr, `260` unsold, `166` retained, `7` traded; `2025`: `182` sold / ₹639.15 Cr, `393` unsold, `46` retained; `2026`: `77` sold / ₹215.45 Cr, `292` unsold) while preserving raw `outside_edge` files untouched. Corrected the `2025` BFF CMS date typo (`"2026-11-24"` -> `"2024-11-24"`, Jeddah) and kept `auction_season`, `auction_date`, and `playing_season` distinct.
 2. **Corrupted `UNSOLD` prices in `2021`**: `51` of `71` `UNSOLD` rows in `auction_2021` carried non-null `final_price_lakh` (`mean = 179.2`, `max = 1500.0`). `build_auction_training_data()` forcibly nullifies `nominal_price_lakh` whenever `record_category == "UNSOLD"`.
-3. **Upstream homonym collisions fixed (`audit.py`)**: Inspecting early outputs caught false merges inside `player_registry.csv` (`P0035`: `AR Patel | Ansh Patel`, `P0661`: `Rinku Singh | Ravi Singh`) and naive initial-surname clashes (`Sanjay Yadav -> SA Yadav`, `Rahul Sharma -> RG Sharma`, `Fabian Allen -> Finn Allen`). Removing `player_registry.csv` merges and adding first-token length compatibility, star-vs-rookie team guards, and same-year homonym scrubbing cleanly separates `Axar Patel` (`900L` RETAINED DC) from `Ansh Patel` (`20L` SOLD PBKS), `SA Yadav` (`320L` MI) from `Sanjay Yadav` (`20L` SRH), and `Rinku Singh` (`RK Singh`) from `Ravi Singh` (`95L` RR).
-4. **Inflation (`india_cpi.csv`)**: Prices are converted from nominal INR Lakhs to constant `2024` INR Lakhs via `india_cpi.csv` (`2008` factor `2.776` ... `2025` `0.963`; `2026` explicitly extrapolated from trailing `2024->2025` CPI growth of `+3.88%` -> factor `0.9266`, flagged `is_cpi_extrapolated=True`).
-5. **Missing franchise/player metadata**: Date of birth (`age_at_cutoff`), official franchise salary caps/purses, pre-auction availability lists, and fielding/drop tracking remain unavailable (`fielding_rar = 0.0` with `fielding_note = 'excluded_unavailable_in_source'`).
+3. **Upstream homonym collisions fixed (`audit.py`)**: Added verified manual aliases (`data/metadata/auction_player_aliases.csv`), removed noisy `player_registry.csv` multi-person merges (`P0035`: `AR Patel | Ansh Patel`, `P0661`: `Rinku Singh | Ravi Singh`), and enforced first-token compatibility, star-vs-rookie team guards, and same-year homonym scrubbing—reaching `94.4%` (`68/72`) `SOLD` linkage in `2024` and `97.3%` (`177/182`) in `2025`.
+4. **Inflation (`india_cpi.csv`)**: Prices are converted from nominal INR Lakhs to constant `2024` INR Lakhs via `india_cpi.csv` (`2008` factor `2.776` ... `2025` `0.963`; `2026` explicitly extrapolated `+3.88%` -> factor `0.9266`, flagged `is_cpi_extrapolated=True`).
+5. **Missing metadata**: Player DOB (`age_at_cutoff` unavailable in Cricsheet match register, though `age_at_auction` is captured for `2024–2026` BFF rows) and fielding/drop events (`fielding_rar = 0.0`) remain absent.
 
 ---
 
@@ -121,16 +122,16 @@ Notice the genuine empirical uncertainty reflected in the intervals: single-seas
 
 ## 7. Independent Market Price Model (`market_model.py`)
 
-Evaluated chronologically across **6 auction cycles (`2019, 2020, 2021, 2022, 2023, 2026`, `n = 402` linked `SOLD` observations)** trained strictly on earlier `SOLD` rows (`2018+` seeded from `158` `2018` SOLD transactions):
+Evaluated chronologically across **all 8 consecutive auction cycles (`2019–2026`, `n = 618` linked `SOLD` observations)** trained strictly on earlier `SOLD` rows (`2018+` seeded from `158` `2018` SOLD transactions):
 
 | Model (`real_price_2024_lakh`) | $n$ | MAE ($\log$) | RMSE ($\log$) | MAE (Lakh) | MdAPE | Spearman $\rho$ | Cov 80% / 90% |
 |---|---:|---:|---:|---:|---:|---:|---|
-| `baseline_role_exp_median` | 402 | 1.1082 | — | 260.40 | 72.9% | 0.3169 | 82.1% / 90.8% |
-| `baseline_prior_price` | 402 | 1.0157 | — | 238.78 | **68.5%** | 0.4544 | 80.3% / 90.3% |
-| `model_price_ridge` | 402 | 0.8280 | — | 210.59 | 74.8% | 0.6720 | **81.3% / 90.5%** |
-| **`model_price_gbr`** *(selected)* | **402** | **0.7931** | — | **203.31** | 71.4% | **0.6922** | **80.6% / 88.6%** |
+| `baseline_role_exp_median` | 618 | 1.0948 | 1.3583 | 276.85 | 73.9% | 0.2965 | 81.6% / 91.7% |
+| `baseline_prior_price` | 618 | 0.9855 | 1.2381 | 251.23 | 69.5% | 0.4949 | 82.7% / 91.7% |
+| `model_price_ridge` | 618 | 0.8206 | 0.9861 | 228.27 | 72.6% | 0.6884 | **81.9% / 90.1%** |
+| **`model_price_gbr`** *(selected)* | **618** | **0.7836** | **0.9472** | **216.56** | **68.5%** | **0.7090** | **82.2% / 89.8%** |
 
-`model_price_gbr` outperforms linear Ridge across 5 of 6 auction cycles (`2019: 0.879 vs 0.890`, `2021: 0.868 vs 0.877`, `2022: 0.718 vs 0.772`, `2023: 0.943 vs 0.999`, **`2026: 0.606 vs 0.640`**, Spearman `0.67–0.78`), while delivering calibrated split-conformal intervals (`80.6%` / `88.6%`). Crucially, market price models never consume any B3 intrinsic value field.
+Including the recovered `2024` (`n=55` linked, `MAE_log=0.9500`, `Spearman=0.7013`) and `2025` (`n=151` linked, **`MAE_log=0.6756`**, **`Spearman=0.7739`**) cycles **improves** pooled log-price MAE (`0.7931 -> 0.7836`), MdAPE (`71.4% -> 68.5%`), and Spearman rank correlation (`0.6922 -> 0.7090`) while maintaining calibrated conformal coverage (`82.2% / 89.8%`). Crucially, market price models never consume any B3 intrinsic value field.
 
 ![Predicted vs Actual Auction Prices](figures/b3_predicted_vs_actual_prices.png)
 
@@ -139,40 +140,40 @@ Evaluated chronologically across **6 auction cycles (`2019, 2020, 2021, 2022, 20
 ## 8. Selection Bias & Censored Observations (`SOLD` vs `UNSOLD` vs `RETAINED`)
 
 1. **`SOLD` is a selected sample**: Running market price regression only on `SOLD` estimates $E[\log P \mid \text{SOLD}, X]$ rather than unconditional willingness-to-pay across un-bought candidates.
-2. **Testing `2021` `SOLD` vs `UNSOLD` (`n = 99` linked)**: On the only season with observed `UNSOLD` records, 5-fold cross-validated logistic regression achieves **ROC-AUC = `0.5555`** (Brier `0.2736`), confirming that who clears a base price vs goes unsold depends heavily on unmeasured franchise purse room, team-role vacancies, and auction lot order rather than pre-auction player skill alone.
-3. **`RETAINED` separation**: Retaining a player via mega-auction slabs (`RETAINED_EXPLICIT`, `990`-row `RETAINED_INFERRED`) reflects bilateral non-competitive contract slots, never marginal auction clearing price, and is strictly excluded from `SOLD` training (`0` rows mixed).
+2. **Multi-year `SOLD` vs `UNSOLD` selection diagnostic**: With official `UNSOLD` records recovered for `2024–2026`, 5-fold cross-validated logistic regression achieves **ROC-AUC = `0.7725` pooled across all observed years (`n = 1,232`, Brier `0.1863`)** and **`0.7552` across `2024–2026` (`n = 669`)**, led by the **`2025` mega-auction (`n = 340`, ROC-AUC = `0.8151`, Brier `0.1723`)** compared with `2021` (`n = 100`, AUC `0.6198`), `2024` mini-auction (`n = 196`, AUC `0.5504`), and `2026` (`n = 133`, AUC `0.6611`). Mega-auctions exhibit strong skill separation between cleared and unsold lots, whereas small gap-filling mini-auctions depend heavily on team vacancies and lot order.
+3. **`RETAINED` & `TRADED` separation**: Retaining a player via cycle slabs (`299` `RETAINED_EXPLICIT`, `990`-row `RETAINED_INFERRED`) or pre-auction `TRADED` contracts (`7`) reflects bilateral non-competitive contract slots, never marginal auction clearing price, and is strictly excluded from `SOLD` training (`0` rows mixed).
 
 ---
 
 ## 9. Historical Backtest & Hidden Talent Discovery (`backtest.py`)
 
-Evaluating strictly pre-auction Top-K selection across all 6 linked `SOLD` auctions (`2019–2023, 2026`):
+Evaluating strictly pre-auction Top-K selection across **all 8 linked `SOLD` auctions (`2019–2026`)**:
 
-| $K$ / Yr | Strategy | Picks ($6 \times K$) | Precision (`>0 RAR`) | Precision (Top 25%) | Mean Realized RAR | Mean Paid (`2024` L) | **Realized RAR / Cr Paid** |
+| $K$ / Yr | Strategy | Picks ($8 \times K$) | Precision (`>0 RAR`) | Precision (Top 25%) | Mean Realized RAR | Mean Paid (`2024` L) | **Realized RAR / Cr Paid** |
 |---:|---|---:|---:|---:|---:|---:|---:|
-| 5 | `baseline_highest_pred_price` | 30 | **63.3%** | **60.0%** | **30.26** | 808.1 | 3.74 |
-| 5 | `baseline_lowest_pred_price` | 30 | 16.7% | 13.3% | 2.26 | 86.7 | 2.61 |
-| 5 | `baseline_intrinsic_only` | 30 | 50.0% | 43.3% | 17.08 | 688.8 | 2.48 |
-| 5 | **`b3_value_surplus_ex_ante`** | 30 | 43.3% | 43.3% | 15.96 | 390.6 | **4.09** |
-| 5 | **`b3_realized_price_surplus`** *(live room)* | 30 | 36.7% | 33.3% | 10.90 | 141.9 | **7.68** |
-| 10 | `baseline_highest_pred_price` | 60 | **56.7%** | **53.3%** | **25.21** | 665.7 | 3.79 |
-| 10 | `baseline_lowest_pred_price` | 60 | 15.0% | 13.3% | 2.76 | 78.9 | 3.49 |
-| 10 | `baseline_intrinsic_only` | 60 | 50.0% | 46.7% | 17.75 | 561.6 | 3.16 |
-| 10 | **`b3_value_surplus_ex_ante`** | 60 | 38.3% | 36.7% | 16.82 | 335.8 | **5.01** |
-| 10 | **`b3_realized_price_surplus`** *(live room)* | 60 | 38.3% | 31.7% | 12.31 | 125.8 | **9.78** |
-| 20 | `baseline_highest_pred_price` | 120 | **48.3%** | **45.0%** | **22.18** | 543.1 | 4.08 |
-| 20 | `baseline_intrinsic_only` | 120 | 43.3% | 40.8% | 19.72 | 481.4 | **4.10** |
-| 20 | `b3_value_surplus_ex_ante` | 120 | 35.0% | 28.3% | 10.22 | 292.6 | 3.49 |
-| 20 | **`b3_realized_price_surplus`** *(live room)* | 120 | 28.3% | 20.8% | 6.67 | 103.8 | **6.42** |
+| 5 | `baseline_highest_pred_price` | 40 | **70.0%** | **62.5%** | **35.08** | 818.1 | 4.29 |
+| 5 | `baseline_lowest_pred_price` | 40 | 15.0% | 7.5% | -2.01 | 73.8 | -2.73 |
+| 5 | `baseline_intrinsic_only` | 40 | 52.5% | 45.0% | 20.03 | 847.0 | 2.36 |
+| 5 | `b3_value_surplus_ex_ante` | 40 | 42.5% | 40.0% | 13.42 | 483.9 | 2.77 |
+| 5 | **`b3_realized_price_surplus`** *(live room)* | 40 | 37.5% | 32.5% | 10.08 | 135.4 | **7.45** |
+| 10 | `baseline_highest_pred_price` | 80 | **56.3%** | **47.5%** | **23.06** | 728.9 | 3.16 |
+| 10 | `baseline_lowest_pred_price` | 80 | 16.3% | 11.3% | 0.84 | 88.3 | 0.95 |
+| 10 | `baseline_intrinsic_only` | 80 | 50.0% | 45.0% | 20.08 | 667.2 | 3.01 |
+| 10 | **`b3_value_surplus_ex_ante`** | 80 | 41.3% | 37.5% | 17.42 | 386.5 | **4.51** |
+| 10 | **`b3_realized_price_surplus`** *(live room)* | 80 | 38.8% | 32.5% | 14.12 | 128.3 | **11.01** |
+| 20 | `baseline_highest_pred_price` | 160 | **48.1%** | **41.3%** | **20.80** | 608.2 | 3.42 |
+| 20 | `baseline_intrinsic_only` | 160 | 44.4% | 39.4% | 20.03 | 569.1 | 3.52 |
+| 20 | **`b3_value_surplus_ex_ante`** | 160 | 40.0% | 30.6% | 12.91 | 335.3 | **3.85** |
+| 20 | **`b3_realized_price_surplus`** *(live room)* | 160 | 32.5% | 22.5% | 8.03 | 105.6 | **7.61** |
 
 ![Valuation vs Market Price](figures/b3_valuation_vs_market_price.png)
 ![Hidden Talent Rankings](figures/b3_hidden_talent_rankings.png)
 ![Backtest Performance Over Time](figures/b3_backtest_over_time.png)
 
 ### Key Backtest Takeaways
-1. **Top-10 capital efficiency win (`+32%` vs stars)**: Strictly pre-auction (`b3_value_surplus_ex_ante` = intrinsic value minus *predicted* price, zero auction-room hindsight), picking Top-10 positive-surplus targets cuts average real outlay by half (`335.8` vs `665.7` Lakh) while delivering **`5.01` RAR per Crore**, beating buying expensive stars (`3.79`), raw intrinsic ranking (`3.16`), and bargain-bin minimums (`3.49`, where hit rate is only `15%`).
-2. **Real-time auction bidding edge (`2.6x` efficiency)**: Comparing ex-ante intrinsic value to actual live auction clearing price (`b3_realized_price_surplus`) delivers **`9.78` RAR per Crore** at Top-10 (`mean paid = 125.8` Lakh), demonstrating that true market inefficiency arises when quality starters slide below predicted value in dynamic bidding.
-3. **Why `K=20` dilutes ex-ante edge**: In mini-auctions (`n = 43–55` linked buys/year), `Top-20` reaches ~40% of the entire bought pool, regressing toward mean efficiency (`3.49` vs `4.08`). Also notice **stars deliver higher hit rates (`56.7%` positive RAR)**—value hunting improves *runs per Rupee*, not absolute bust-avoidance.
+1. **Top-10 capital efficiency win (`+43%` vs stars across all 8 cycles)**: Strictly pre-auction (`b3_value_surplus_ex_ante` = intrinsic value minus *predicted* price, zero auction-room hindsight), picking Top-10 positive-surplus targets cuts average real outlay nearly in half (`386.5` vs `728.9` Lakh) while delivering **`4.51` RAR per Crore**, outperforming buying expensive stars (`3.16`), raw intrinsic ranking (`3.01`), and bargain-bin minimums (`0.95`, hit rate `16.3%`). Notice Top-10 edge shines especially in mini-auctions (`2023`: `8.00` vs `0.44`; **`2024`: `13.36` vs `0.84`**; `2026`: `7.30` vs `2.48` RAR/Cr).
+2. **Real-time auction bidding edge (`3.5x` efficiency)**: Comparing ex-ante intrinsic value to actual live auction clearing price (`b3_realized_price_surplus`) delivers **`11.01` RAR per Crore** at Top-10 (`mean paid = 128.3` Lakh; `44.20` RAR/Cr in `2024`), showing that true market inefficiency concentrates where quality starters fall below predicted market value during bidding.
+3. **Why `K=5` ex-ante can be noisy vs `K=10` in `2025` mega-cycles**: In `2025`, top ex-ante surplus candidates (`RR Pant`, `J Fraser-McGurk`) also attracted intense mega-auction bidding or down years, whereas `K=10` and `K=20` average out single-lot variance cleanly (`3.85` vs `3.42` RAR/Cr at `K=20`). Also note stars still provide higher positive-RAR hit rates (`56.3%` at `K=10`).
 
 ---
 
@@ -185,6 +186,10 @@ Evaluating strictly pre-auction Top-K selection across all 6 linked `SOLD` aucti
 | `2022` | DA Miller | 536.4 | 291.2 | 330.5 | +205.9 | 0.612 | **+99.8** | Value Steal |
 | `2022` | AK Markram | 333.2 | 227.7 | 286.4 | +46.8 | 0.546 | **+65.5** | Value Steal |
 | `2023` | M Markande | 95.8 | 95.2 | 52.2 | +43.5 | 0.542 | **+51.5** | Value Steal |
+| `2024` | **Mustafizur Rahman** | 477.0 | 233.6 | 200.0 | +277.0 | 0.665 | **+38.1** | `2024` Value |
+| `2024` | **Ramandeep Singh** | 131.5 | 60.3 | 20.0 | +111.5 | — | **+41.2** | `2024` Value |
+| `2025` | **TH David** | 597.0 | 861.9 | 288.8 | +308.2 | 0.693 | **+68.7** | `2025` Value |
+| `2025` | **MJ Santner** | 396.2 | 303.6 | 192.5 | +203.7 | 0.692 | **+67.2** | `2025` Value |
 | `2026` | **DA Miller** | 589.8 | 419.9 | 185.3 | +404.5 | 0.719 | **+28.5** | `2026` Value |
 | `2026` | **AJ Hosein** | 441.1 | 159.2 | 185.3 | +255.8 | 0.668 | **+52.6** | `2026` Value |
 | `2026` | **L Ngidi** | 258.2 | 215.4 | 185.3 | +72.9 | 0.550 | **+93.5** | `2026` Value |
@@ -192,6 +197,9 @@ Evaluating strictly pre-auction Top-K selection across all 6 linked `SOLD` aucti
 | `2021` | JA Richardson | 0.2 | 121.9 | 1,645.2 | -1,644.9 | — | **-26.9** | Classic Overpay |
 | `2023` | SM Curran | 125.5 | 401.0 | 1,932.6 | -1,807.0 | — | **-12.4** | Classic Overpay |
 | `2023` | BA Stokes | 317.6 | 490.7 | 1,697.5 | -1,379.9 | — | **-20.5** | Classic Overpay |
+| `2024` | MA Starc | 358.2 | 413.8 | 2,475.0 | -2,116.8 | 0.000 | **-12.1** | `2024` Overpay |
+| `2025` | VR Iyer | 388.0 | 648.8 | 2,286.2 | -1,898.3 | 0.003 | **-9.3** | `2025` Overpay |
+| `2025` | RR Pant | 1,127.2 | 569.0 | 2,599.1 | -1,471.9 | 0.035 | **-19.5** | `2025` Overpay |
 | `2026` | LS Livingstone | 393.5 | 730.1 | 1,204.6 | -811.1 | — | **-18.9** | `2026` Overpay |
 
 ---
@@ -204,7 +212,7 @@ Evaluated across all `17,487` candidate player-seasons (`2019–2026`):
 |---|---:|---:|---:|
 | `rpw_65_runs_per_win` | **1.0000** | **1.0000** | 24.20 |
 | `rpw_95_runs_per_win` | **1.0000** | **1.0000** | 10.79 |
-| `ipl_market_spend_index` (auction cap vs CPI) | **0.9993** | **1.0000** | 10.15 |
+| `ipl_market_spend_index` (auction cap vs CPI) | **0.9989** | **1.0000** | 22.53 |
 | `bowl_wicket_weight_0.0` (no wicket bonus) | **0.9977** | **0.9394** | 3.22 |
 | `bowl_wicket_weight_1.0` (full wicket bonus) | **0.9983** | **0.9162** | 3.22 |
 | `repl_role_p25` (25th-pct role baseline) | 0.7933 | 0.8391 | 65.23 |
@@ -218,7 +226,7 @@ Rankings are **invariant** to `runs_per_win`, macro spend deflation (`CPI` vs `I
 
 ## 12. Limitations
 
-1. **Missing auction years & unsold censoring**: Zero `2024` data, zero `2025` sold prices, and `UNSOLD` records available solely in `2021` limit full-market censoring models (`sold_vs_unsold_2021` CV AUC = `0.556`).
+1. **Remaining unlinked domestic rookies & `2026` retention gap**: Official `2024` (`94.4%` `SOLD`) and `2025` (`97.3%` `SOLD`) records leave `9` uncapped domestic rookie buys unlinked because they are absent from Cricsheet `people.csv`, and `2026` official recovery includes `SOLD`/`UNSOLD` without `2026` pre-auction retentions.
 2. **Macro shadow price assumption**: Converting `WAR` to INR Lakhs requires a macro `Lakh/WAR` multiplier (`~1,200` Lakh/WAR); individual rupee valuations shift linearly with that ratio, which is why **price-free `WAR` and `ContributionIndex` are always preserved**.
 3. **Opportunity uncertainty outside auction rosters**: Ex-ante `prob_appear` reflects unconditional historical participation prior to knowing franchise retention/overseas-availability lists, widening prediction intervals for un-capped prospects (`PP Shaw`, `RA Tripathi` scored positive ex-ante intrinsic value in `2026` before playing `0` matches).
 4. **No fielding runs**: Unavailable in source Cricsheet records (`0.0`).

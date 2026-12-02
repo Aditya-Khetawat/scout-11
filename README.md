@@ -36,9 +36,10 @@ Local-first IPL & T20 cricket scouting, player valuation, auction intelligence, 
   - Independent `SOLD`-only log-price models (`model_price_gbr`, `model_price_ridge`), `UNSOLD` selection checks & hidden-talent backtesting (`market_model.py`, `backtest.py`)
   - Research report & figures in [docs/research/player_valuation_and_auction_economics.md](docs/research/player_valuation_and_auction_economics.md).
 
-## Data Sources & Attribution
-- **Ball-by-ball & People Register**: [Cricsheet](https://cricsheet.org/) (licensed under [ODC-By](https://cricsheet.org/about/)).
-- **Historical Auction & Retention Reference**: [outside-edge/ipl_auction](https://github.com/outside-edge/ipl_auction) (cross-checked and provenance-tracked).
+- **Data Sources & Attribution**:
+  - **Ball-by-ball & People Register**: [Cricsheet](https://cricsheet.org/) (licensed under [ODC-By](https://cricsheet.org/about/)).
+  - **Official Auction Records & Regulations (2024–2026)**: [IPLT20 Official Auction Archive & API](https://www.iplt20.com/auction/2025) (`auction_recovery.py`, SHA-256 verified in `manifest.json`; see [docs/research/auction_data_recovery_and_completeness.md](docs/research/auction_data_recovery_and_completeness.md)).
+  - **Historical Auction & Retention Reference (2008–2023)**: [outside-edge/ipl_auction](https://github.com/outside-edge/ipl_auction) (cross-checked and provenance-tracked).
 
 ## Quickstart
 ```bash
@@ -58,6 +59,9 @@ python scripts/run_pipeline.py --engine cross-league
 
 # 5. Run Engine B2 (Future Performance Projection & Backtest)
 python scripts/run_pipeline.py --engine future-projection
+
+# 5b. Recover & normalize official 2024-2026 IPL auction snapshots
+python scripts/run_pipeline.py --engine recover-auctions --skip-download
 
 # 6. Run Engine B3 (Player Valuation & Auction Economics)
 python scripts/run_pipeline.py --engine valuation
