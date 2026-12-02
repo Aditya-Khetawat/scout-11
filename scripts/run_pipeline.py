@@ -33,6 +33,7 @@ from scout11.engine_b2 import generate_engine_b2_figures, run_engine_b2
 from scout11.engine_b3 import run_engine_b3
 from scout11.engine_b3.visuals import generate_engine_b3_figures
 from scout11.engine_c import generate_engine_c_figures, run_engine_c
+from scout11.engine_d import generate_engine_d_figures, run_engine_d
 from scout11.ingestion.auction_recovery import (
     download_official_auction_sources,
     normalize_official_auction_data,
@@ -48,6 +49,7 @@ from scout11.warehouse.duckdb_store import (
     write_engine_b2_outputs,
     write_engine_b3_outputs,
     write_engine_c_outputs,
+    write_engine_d_outputs,
 )
 
 
@@ -646,6 +648,67 @@ def _run_franchise_intelligence(args: argparse.Namespace, db_path: Path) -> None
         print(ov_val.to_string(index=False))
 
 
+def _run_squad_optimisation(args: argparse.Namespace, db_path: Path) -> None:
+    """Execute Engine D (Squad Construction, Playing XI Optimisation, Backtest & Sensitivity)."""
+    if not db_path.exists():
+        raise FileNotFoundError(
+            f"DuckDB database not found at {db_path}. Run --engine foundation first."
+        )
+
+    seasons: list[int] | None = None
+    if args.backtest_seasons:
+        seasons = [int(s) for s in args.backtest_seasons]
+    elif args.season_from or args.season_to:
+        start_y = int(args.season_from) if args.season_from else 2019
+        end_y = int(args.season_to) if args.season_to else 2026
+        seasons = list(range(start_y, end_y + 1))
+
+    print(f"[SCOUT//11] Running Engine D (Squad Construction & Optimisation) on {db_path}...")
+    tables = run_engine_d(seasons=seasons, db_path=db_path)
+
+    if not args.no_save:
+        saved = write_engine_d_outputs(tables, db_path=db_path)
+        print(f"[SCOUT//11] Saved {len(saved)} Engine D Parquet tables and DuckDB tables.")
+
+    fig_dir = Path("docs/research/figures")
+    figs = generate_engine_d_figures(tables, fig_dir)
+    print(f"[SCOUT//11] Saved {len(figs)} Engine D research figures to {fig_dir}.")
+
+    val_df = tables.get("squad_optimisation_validation", pd.DataFrame())
+    if not val_df.empty:
+        print("\n[SCOUT//11] Engine D Historical Validation Summary (2021-2026 Across 58 Franchise-Seasons):")
+        ov = (
+            val_df.groupby(["method_name", "method_category"], as_index=False)
+            .agg(
+                n_runs=("is_feasible", "count"),
+                feasible_pct=("is_feasible", lambda s: round(100.0 * float(s.mean()), 1)),
+                mean_sq_size=("squad_size", lambda s: round(float(s.mean()), 1)),
+                mean_spend_lakh=("auction_spend_lakh", lambda s: round(float(s.mean()), 1)),
+                mean_ev_rar=("expected_team_rar", lambda s: round(float(s.mean()), 2)),
+                mean_cvar20=("cvar_20_rar", lambda s: round(float(s.mean()), 2)),
+                mean_roles=("roles_covered_count", lambda s: round(float(s.mean()), 2)),
+                mean_rar_per_100l=("rar_per_100l_spent", lambda s: round(float(s.mean()), 2)),
+            )
+            .sort_values("mean_ev_rar", ascending=False)
+        )
+        print(ov.to_string(index=False))
+
+    sens_df = tables.get("squad_optimisation_sensitivity", pd.DataFrame())
+    if not sens_df.empty:
+        print("\n[SCOUT//11] Engine D Assumption Sensitivity Summary:")
+        ss = (
+            sens_df.groupby("perturbation_name", as_index=False)
+            .agg(
+                n_cases=("is_feasible", "count"),
+                feas_pct=("is_feasible", lambda s: round(100.0 * float(s.mean()), 1)),
+                mean_jaccard=("jaccard_buys_vs_baseline", lambda s: round(float(s.mean()), 3)),
+                mean_ev_delta=("ev_rar_delta_vs_baseline", lambda s: round(float(s.mean()), 2)),
+            )
+            .sort_values("mean_jaccard")
+        )
+        print(ss.to_string(index=False))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run SCOUT//11 data pipeline and analytical engines.")
     parser.add_argument(
@@ -658,6 +721,7 @@ def main() -> None:
             "future-projection",
             "valuation",
             "franchise-intelligence",
+            "squad-optimisation",
             "all",
         ],
         default="foundation",
@@ -710,6 +774,8 @@ def main() -> None:
         _run_valuation(args, db_path)
     if args.engine in ("franchise-intelligence", "all"):
         _run_franchise_intelligence(args, db_path)
+    if args.engine in ("squad-optimisation", "all"):
+        _run_squad_optimisation(args, db_path)
 
 
 if __name__ == "__main__":

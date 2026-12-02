@@ -77,6 +77,18 @@ ENGINE_C_PARQUET_TABLES = (
     "franchise_intelligence_validation",
 )
 
+ENGINE_D_PARQUET_TABLES = (
+    "squad_optimisation_runs",
+    "optimised_squads",
+    "optimised_squad_players",
+    "xi_optimisation_runs",
+    "optimised_playing_xis",
+    "optimised_xi_players",
+    "squad_alternative_comparison",
+    "squad_optimisation_validation",
+    "squad_optimisation_sensitivity",
+)
+
 
 def build_duckdb_warehouse(
     processed_dir: Path | None = None,
@@ -302,6 +314,15 @@ def write_engine_c_outputs(
 ) -> dict[str, Path]:
     """Persist Engine C (Franchise Intelligence) Parquet tables and refresh DuckDB views."""
     return _write_engine_parquet_views(tables, ENGINE_C_PARQUET_TABLES, processed_dir, db_path)
+
+
+def write_engine_d_outputs(
+    tables: dict[str, pd.DataFrame],
+    processed_dir: Path | None = None,
+    db_path: Path | None = None,
+) -> dict[str, Path]:
+    """Persist Engine D (Squad Construction & Optimisation) Parquet tables and refresh DuckDB views."""
+    return _write_engine_parquet_views(tables, ENGINE_D_PARQUET_TABLES, processed_dir, db_path)
 
 
 def _write_engine_parquet_views(
