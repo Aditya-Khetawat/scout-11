@@ -7,6 +7,7 @@ scoring finalized squads with Engine D's non-additive team scenario evaluator.
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -25,6 +26,7 @@ from scout11.engine_e.clearing_price import ClearingPriceBundle
 from scout11.engine_e.competitor_demand import CompetitorDemandBundle
 from scout11.engine_e.policies import (
     ALL_STAGE4_POLICIES,
+    STAGE5_OPPORTUNITY_POLICIES,
     STRATEGIC_POLICIES,
     PolicyAuctionAgent,
     PolicyEvaluationContext,
@@ -192,6 +194,8 @@ def run_paired_policy_evaluation(
     franchises_filter: list[str] | None = None,
     record_decisions_seed: int | None = None,
     n_team_scenarios: int = 250,
+    contexts_by_season: dict[int, PolicyEvaluationContext] | None = None,
+    record_wall_ms: bool = False,
 ) -> Stage4EvaluationBundle:
     """Run strictly paired CRN multi-seed simulations across policies, franchises, and seasons."""
     target_seasons = sorted(seasons or [2025, 2026])
@@ -233,7 +237,11 @@ def run_paired_policy_evaluation(
     roster_sets_by_key: dict[tuple[int, int, str, str], dict[str, Any]] = {}
 
     for yr in target_seasons:
-        ctx = _build_policy_context_for_season(yr, wtp_bundle, comp_bundle, clearing_bundle)
+        ctx = (
+            contexts_by_season[yr]
+            if contexts_by_season is not None and yr in contexts_by_season
+            else _build_policy_context_for_season(yr, wtp_bundle, comp_bundle, clearing_bundle)
+        )
         uni_df, key_to_pos, scen_pack = _build_season_engine_d_universe(
             bundle, yr, n_scenarios=n_team_scenarios, seed=42
         )
@@ -281,6 +289,7 @@ def run_paired_policy_evaluation(
                     st_run = base_state.clone()
                     st_run.run_id = run_id
 
+                    t_pol0 = time.perf_counter()
                     policy_agent = PolicyAuctionAgent(policy_name=policy_name, ctx=ctx)
                     agents: dict[str, Any] = {}
                     for fid in all_fids:
@@ -296,6 +305,7 @@ def run_paired_policy_evaluation(
                             )
 
                     sim_res = run_sequential_auction(st_run, agents, seed=seed)
+                    run_wall_ms = round((time.perf_counter() - t_pol0) * 1000.0, 2)
                     inv = audit_simulation_event_invariants(sim_res)
                     fs = sim_res.final_state.franchises[target_fid]
                     ls = fs.live_summary
@@ -362,7 +372,12 @@ def run_paired_policy_evaluation(
                         "seed": int(seed),
                         "target_franchise_id": target_fid,
                         "policy_name": policy_name,
-                        "policy_category": "strategic_policy" if policy_name in STRATEGIC_POLICIES else "baseline",
+                        "policy_category": (
+                            "stage5_opportunity_policy"
+                            if policy_name in STAGE5_OPPORTUNITY_POLICIES
+                            else ("strategic_policy" if policy_name in STRATEGIC_POLICIES else "baseline")
+                        ),
+                        **({"run_wall_ms": run_wall_ms} if record_wall_ms else {}),
                         "invariants_all_passed": bool(inv["all_passed"]),
                         "n_lots_evaluated": n_eval_lots,
                         "n_bid_attempts": n_bids,

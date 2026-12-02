@@ -94,6 +94,10 @@ ENGINE_E_RECONCILIATION_TABLES = (
     "auction_strategy_decisions",
     "auction_simulation_results",
     "auction_strategy_comparison",
+    "auction_stage5_results",
+    "auction_stage5_comparison",
+    "auction_stage5_decisions",
+    "auction_continuation_diagnostics",
 )
 
 
