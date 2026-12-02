@@ -216,6 +216,18 @@ def run_paired_policy_evaluation(
         for r in held_realized.itertuples()
     }
 
+    purse_lookup = {
+        (str(r.canonical_team), int(r.auction_year)): {
+            "retention_slab_deduction_lakh": float(r.total_retention_purse_deduction_lakh)
+            if pd.notna(r.total_retention_purse_deduction_lakh)
+            else 0.0,
+            "retained_actual_remuneration_lakh": float(r.retained_actual_remuneration_lakh)
+            if pd.notna(r.retained_actual_remuneration_lakh)
+            else 0.0,
+        }
+        for r in bundle.purse_df.itertuples()
+    }
+
     result_rows: list[dict[str, Any]] = []
     decision_frames: list[pd.DataFrame] = []
     roster_sets_by_key: dict[tuple[int, int, str, str], dict[str, Any]] = {}
@@ -232,6 +244,20 @@ def run_paired_policy_evaluation(
             (str(r.candidate_key), str(r.franchise_id)): float(r.p_compete_proxy)
             for r in comp_bundle.competitor_demand_df[comp_bundle.competitor_demand_df["playing_season"] == yr].itertuples()
         }
+
+        # Pre-auction baseline team RAR computed via the IDENTICAL ScenarioPack per franchise
+        sq_yr = bundle.pre_auction_squads_df[bundle.pre_auction_squads_df["playing_season"] == yr]
+        pre_rar_by_fid: dict[str, float] = {}
+        for fid_p in sorted(sq_yr["franchise_id"].unique()):
+            sub_p = sq_yr[sq_yr["franchise_id"] == fid_p]
+            keys_p = [
+                str(rp.player_id) if pd.notna(rp.player_id) else f"ret_{rp.player_name}"
+                for rp in sub_p.itertuples()
+            ]
+            pos_p = [key_to_pos[k] for k in keys_p if k in key_to_pos]
+            if (fid_p, yr) in rule_cfg_map:
+                ev_p = evaluate_squad_scenarios(pos_p, uni_df, scen_pack, rule_cfg_map[(fid_p, yr)], runs_per_win=rpw_yr)
+                pre_rar_by_fid[fid_p] = float(ev_p["expected_team_rar"])
 
         for seed in target_seeds:
             base_state = initialize_auction_state_from_bundle(
@@ -318,7 +344,15 @@ def run_paired_policy_evaluation(
                             realized_rar_sum += float(arar)
 
                     exp_rar = float(ed_eval["expected_team_rar"])
+                    pre_rar = float(pre_rar_by_fid.get(target_fid, 0.0))
+                    inc_rar = round(exp_rar - pre_rar, 2)
+                    p_info = purse_lookup.get((target_fid, yr), {})
+                    ret_ded = float(p_info.get("retention_slab_deduction_lakh", 0.0))
+                    ret_act = float(p_info.get("retained_actual_remuneration_lakh", 0.0))
+                    total_comm = round(ret_ded + total_spend, 2)
                     val_per_cr = round(exp_rar / max(total_spend / 100.0, 0.25), 2)
+                    tot_per_comm_cr = round(exp_rar / max(total_comm / 100.0, 0.25), 2)
+                    inc_per_auc_cr = round(inc_rar / (total_spend / 100.0), 2) if total_spend >= 25.0 else np.nan
 
                     row_res = {
                         "run_id": run_id,
@@ -337,7 +371,10 @@ def run_paired_policy_evaluation(
                         "rtm_acquisitions": rtm_wins,
                         "cold_start_acquisitions": cold_wins,
                         "opening_purse_lakh": fs.opening_auction_purse_lakh,
+                        "retention_slab_deduction_lakh": ret_ded,
+                        "retained_actual_remuneration_lakh": ret_act,
                         "total_spend_lakh": total_spend,
+                        "total_committed_purse_lakh": total_comm,
                         "mean_acquisition_cost_lakh": mean_cost,
                         "remaining_purse_lakh": fs.remaining_purse_lakh,
                         "pct_purse_spent": round(100.0 * total_spend / max(fs.opening_auction_purse_lakh, 1.0), 1),
@@ -347,13 +384,18 @@ def run_paired_policy_evaluation(
                         "roles_covered_count": int(ed_eval["roles_covered_count"]),
                         "role_balance_penalty": float(ed_eval["role_balance_penalty"]),
                         "unresolved_critical_gaps": int(unres_crit),
+                        "pre_auction_team_rar": round(pre_rar, 2),
                         "expected_team_rar": exp_rar,
+                        "incremental_acquisition_rar": inc_rar,
                         "expected_xi_rar": float(ed_eval["expected_xi_rar"]),
                         "expected_depth_insurance_rar": float(ed_eval["expected_depth_insurance_rar"]),
                         "rar_sd": float(ed_eval["rar_sd"]),
                         "cvar_20_rar": float(ed_eval["cvar_20_rar"]),
                         "injury_downside_rar": float(ed_eval["injury_downside_rar"]),
                         "expected_rar_per_crore_spent": val_per_cr,
+                        "total_rar_per_auction_crore": val_per_cr,
+                        "total_rar_per_committed_crore": tot_per_comm_cr,
+                        "incremental_rar_per_auction_crore": inc_per_auc_cr,
                         "n_constrained_purse": c_purse,
                         "n_constrained_overseas": c_ovs,
                         "n_constrained_squad_full": c_full,
@@ -427,11 +469,34 @@ def run_paired_policy_evaluation(
             mean_overseas=("final_overseas_count", lambda s: round(float(s.mean()), 2)),
             mean_roles_covered=("roles_covered_count", lambda s: round(float(s.mean()), 2)),
             mean_unresolved_crit_gaps=("unresolved_critical_gaps", lambda s: round(float(s.mean()), 2)),
+            mean_pre_auction_team_rar=("pre_auction_team_rar", lambda s: round(float(s.mean()), 2)),
             mean_expected_team_rar=("expected_team_rar", lambda s: round(float(s.mean()), 2)),
+            mean_incremental_acquisition_rar=("incremental_acquisition_rar", lambda s: round(float(s.mean()), 2)),
             mean_expected_xi_rar=("expected_xi_rar", lambda s: round(float(s.mean()), 2)),
             mean_depth_insurance_rar=("expected_depth_insurance_rar", lambda s: round(float(s.mean()), 2)),
             mean_cvar_20_rar=("cvar_20_rar", lambda s: round(float(s.mean()), 2)),
             mean_rar_per_crore=("expected_rar_per_crore_spent", lambda s: round(float(s.mean()), 2)),
+            mean_total_rar_per_committed_cr=("total_rar_per_committed_crore", lambda s: round(float(s.mean()), 2)),
+            mean_incremental_rar_per_auction_cr=("incremental_rar_per_auction_crore", lambda s: round(float(s.mean()), 2)),
+        )
+        .merge(
+            results_df.groupby(["playing_season", "policy_name"], as_index=False).apply(
+                lambda g: pd.Series(
+                    {
+                        "agg_total_rar_per_committed_cr": round(
+                            float(g["expected_team_rar"].sum() / max(g["total_committed_purse_lakh"].sum() / 100.0, 0.25)),
+                            2,
+                        ),
+                        "agg_incremental_rar_per_auction_cr": round(
+                            float(g["incremental_acquisition_rar"].sum() / max(g["total_spend_lakh"].sum() / 100.0, 0.25)),
+                            2,
+                        ),
+                    }
+                ),
+                include_groups=False,
+            ),
+            on=["playing_season", "policy_name"],
+            how="left",
         )
         .sort_values(["playing_season", "mean_expected_team_rar"], ascending=[True, False])
         .reset_index(drop=True)
