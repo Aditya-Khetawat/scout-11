@@ -346,6 +346,7 @@ def run_stage5_evaluation(
     n_continuation_scenarios: int = 24,
     n_future_scenarios: int = 4,
     n_team_scenarios: int = 250,
+    sequence_mode: str = "approximate_ipl_tier_order",
 ) -> Stage5EvaluationBundle:
     """Execute complete paired Stage 5 evaluation comparing Stage 4 vs Stage 5 (_oc) policies."""
     target_seasons = sorted(seasons or [2025, 2026])
@@ -378,6 +379,7 @@ def run_stage5_evaluation(
         n_team_scenarios=n_team_scenarios,
         contexts_by_season=contexts_by_season,
         record_wall_ms=True,
+        sequence_mode=sequence_mode,
     )
 
     paired_deltas = _compute_paired_stage5_vs_stage4_deltas(

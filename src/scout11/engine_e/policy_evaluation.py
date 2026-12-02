@@ -196,6 +196,7 @@ def run_paired_policy_evaluation(
     n_team_scenarios: int = 250,
     contexts_by_season: dict[int, PolicyEvaluationContext] | None = None,
     record_wall_ms: bool = False,
+    sequence_mode: str = "approximate_ipl_tier_order",
 ) -> Stage4EvaluationBundle:
     """Run strictly paired CRN multi-seed simulations across policies, franchises, and seasons."""
     target_seasons = sorted(seasons or [2025, 2026])
@@ -269,7 +270,7 @@ def run_paired_policy_evaluation(
 
         for seed in target_seeds:
             base_state = initialize_auction_state_from_bundle(
-                bundle, season=yr, sequence_mode="approximate_ipl_tier_order", seed=seed
+                bundle, season=yr, sequence_mode=sequence_mode, seed=seed
             )
             # Pre-draw fixed CRN shocks per (candidate_key, franchise_id) so competitors face
             # identical stochastic bidder draws across all policies on identical lots.

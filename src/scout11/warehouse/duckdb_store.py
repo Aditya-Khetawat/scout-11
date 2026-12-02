@@ -98,6 +98,7 @@ ENGINE_E_RECONCILIATION_TABLES = (
     "auction_stage5_comparison",
     "auction_stage5_decisions",
     "auction_continuation_diagnostics",
+    "auction_stage5_1_robustness",
 )
 
 

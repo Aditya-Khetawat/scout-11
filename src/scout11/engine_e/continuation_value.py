@@ -221,10 +221,11 @@ def select_future_shortlist(
     if not np.any(mask):
         return pd.DataFrame()
 
-    keep_cols = ["candidate_key", "player_name", "base_price_lakh", "uncond_total_rar_mean"] + [
+    keep_cols = ["candidate_key", "player_name", "base_price_lakh", "is_overseas", "uncond_total_rar_mean"] + [
         c for c in _ROLE_COLS if c in remaining_pool_df.columns
     ]
     df = remaining_pool_df.loc[mask, list(dict.fromkeys(keep_cols))].reset_index(drop=True)
+    ovs_f = df["is_overseas"].astype(bool).to_numpy(dtype=bool) if "is_overseas" in df.columns else ovs_all[mask]
 
     gaps = franchise_state.live_summary["role_gaps"]
     uncond = pd.to_numeric(df["uncond_total_rar_mean"], errors="coerce").fillna(-3.0).to_numpy(dtype=float)
@@ -251,12 +252,31 @@ def select_future_shortlist(
     roi = (np.maximum(uncond, 0.0) + 2.0 * role_need_align) / np.maximum(exp_c / 100.0, 0.25)
     score_rank = uncond + 10.0 * role_need_align + 0.5 * roi - 0.004 * exp_c
 
-    n_rows = len(df)
-    n_top = min(max(max_shortlist - 6, 10), n_rows)
-    n_cheap = min(6, n_rows)
-    top_idx = np.argsort(-score_rank)[:n_top]
-    cheap_idx = np.lexsort((-score_rank, bp))[:n_cheap]
-    sel_idx = list(dict.fromkeys(top_idx.tolist() + cheap_idx.tolist()))[:max_shortlist]
+    # Quota-aware shortlist sizing: never starve domestic slots in open rebuilds nor clog with unusable overseas
+    rem_slots = int(franchise_state.remaining_slots)
+    min_dom_needed = max(rem_slots - rem_ovs, 0)
+    dom_idx = np.where(~ovs_f)[0]
+    ovs_idx = np.where(ovs_f)[0]
+
+    dom_cap = min(len(dom_idx), max(min_dom_needed + 4, 16, int(round(0.65 * max_shortlist))))
+    ovs_cap = min(len(ovs_idx), max(rem_ovs + 3, int(round(0.35 * max_shortlist)))) if rem_ovs > 0 else 0
+    eff_max = max(int(max_shortlist), min(len(df), dom_cap + ovs_cap))
+
+    # Reserve at least ~25% of domestic quota for low-base-price fillers so squad size stays feasible
+    n_cheap_dom = min(len(dom_idx), max(4, min_dom_needed // 3 + 2))
+    dom_top = dom_idx[np.argsort(-score_rank[dom_idx])[:dom_cap]] if len(dom_idx) > 0 else np.array([], dtype=int)
+    dom_cheap = dom_idx[np.lexsort((-score_rank[dom_idx], bp[dom_idx]))[:n_cheap_dom]] if len(dom_idx) > 0 else np.array([], dtype=int)
+    ovs_top = ovs_idx[np.argsort(-score_rank[ovs_idx])[:ovs_cap]] if ovs_cap > 0 else np.array([], dtype=int)
+
+    combined = list(dict.fromkeys(dom_top.tolist() + ovs_top.tolist() + dom_cheap.tolist()))
+    if len(combined) > eff_max:
+        # Preserve mandatory cheap domestic & domestic coverage floor before trimming tail
+        core_dom = list(dict.fromkeys(dom_top[: min(len(dom_top), max(min_dom_needed + 2, 12))].tolist() + dom_cheap.tolist()))
+        rest = [i for i in combined if i not in set(core_dom)]
+        rest_sorted = sorted(rest, key=lambda idx: float(score_rank[idx]), reverse=True)
+        sel_idx = (core_dom + rest_sorted)[:eff_max]
+    else:
+        sel_idx = combined
     return df.iloc[sel_idx].reset_index(drop=True)
 
 
@@ -396,10 +416,8 @@ def estimate_continuation_value(
 
     cur_roles_sum = np.sum(cache.role_mat[cur_pos, :], axis=0) if cur_pos else np.zeros(8, dtype=float)
     cur_viab_bowl = int(np.sum(cache.is_bowl[cur_pos])) if cur_pos else 0
-    cur_uncond_arr = np.sort(cache.uncond_mean[cur_pos])[::-1] if cur_pos else np.array([], dtype=float)
-    h11_init = float(cur_uncond_arr[10]) if len(cur_uncond_arr) >= 11 else -3.5
-    cur_ovs_arr = np.sort(cache.uncond_mean[cur_pos][cache.is_ovs[cur_pos]])[::-1] if cur_pos else np.array([], dtype=float)
-    hovs4_init = float(cur_ovs_arr[3]) if len(cur_ovs_arr) >= 4 else -4.0
+    init_uncond_desc = sorted((float(x) for x in cache.uncond_mean[cur_pos]), reverse=True) if cur_pos else []
+    init_ovs_desc = sorted((float(x) for x in cache.uncond_mean[cur_pos][cache.is_ovs[cur_pos]]), reverse=True) if cur_pos else []
 
     scen_evs = np.zeros(M, dtype=float)
     scen_cvars = np.zeros(M, dtype=float)
@@ -422,6 +440,8 @@ def estimate_continuation_value(
         ov_left = rem_ovs
         roles_cur = cur_roles_sum.copy()
         bowl_cur = cur_viab_bowl
+        cur_tot_list = list(init_uncond_desc)
+        cur_ovs_list = list(init_ovs_desc)
         chosen_local: list[int] = []
         used_m = np.zeros(K, dtype=bool)
         spent_m = 0.0
@@ -435,7 +455,7 @@ def estimate_continuation_value(
             if not np.any(feas):
                 break
 
-            # Incremental non-additive score: XI replacement upgrade + depth + exact 8-role penalty drop!
+            # Incremental non-additive score: live XI cutoff, bench cover & exact 8-role penalty drop!
             short_before = np.maximum(0.0, (_ROLE_TARGETS - roles_cur) / np.maximum(_ROLE_TARGETS, 1e-6))
             pen_before = float(np.sum(_ROLE_PENS * short_before))
 
@@ -444,9 +464,10 @@ def estimate_continuation_value(
             pen_drop = pen_before - np.sum(_ROLE_PENS * short_after, axis=1)
             bowl_gain = np.where((bowl_cur < 6) & s_bowl, 6.0, 0.0)
 
-            n_tot_cur = len(cur_pos) + len(chosen_local)
-            xi_hurdle = h11_init if n_tot_cur >= 11 else -3.5
-            eff_hurdle = np.where(s_ovs & (len(cur_ovs_arr) + np.sum(s_ovs[chosen_local]) >= 4), np.maximum(xi_hurdle, hovs4_init), xi_hurdle)
+            n_tot_cur = len(cur_tot_list)
+            xi_hurdle = cur_tot_list[10] if n_tot_cur >= 11 else -3.5
+            hovs4_live = cur_ovs_list[3] if len(cur_ovs_list) >= 4 else -4.0
+            eff_hurdle = np.where(s_ovs & (len(cur_ovs_list) >= 4), np.maximum(xi_hurdle, hovs4_live), xi_hurdle)
             xi_gain = np.maximum(0.0, s_uncond - eff_hurdle) * (0.85 if n_tot_cur < 11 else 0.65)
             bench_gain = 0.16 * np.maximum(0.0, s_uncond + 2.0)
 
@@ -463,6 +484,12 @@ def estimate_continuation_value(
 
             chosen_local.append(best_i)
             used_m[best_i] = True
+            u_val = float(s_uncond[best_i])
+            cur_tot_list.append(u_val)
+            cur_tot_list.sort(reverse=True)
+            if s_ovs[best_i]:
+                cur_ovs_list.append(u_val)
+                cur_ovs_list.sort(reverse=True)
             p_paid = float(price_m[best_i])
             b_left -= p_paid
             spent_m += p_paid
