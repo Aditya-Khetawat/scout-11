@@ -11,7 +11,9 @@ from scout11.engine_b3.contribution import (
     build_ex_ante_contributions,
     compute_replacement_levels,
 )
+from scout11.engine_b3.financial_regimes import build_franchise_and_league_finances
 from scout11.engine_b3.market_model import run_auction_price_backtest
+from scout11.engine_b3.monetary_models import build_comparative_monetary_valuations
 from scout11.engine_b3.valuation import (
     build_intrinsic_valuations,
     run_valuation_sensitivity,
@@ -19,7 +21,9 @@ from scout11.engine_b3.valuation import (
 
 __all__ = [
     "build_auction_training_data",
+    "build_comparative_monetary_valuations",
     "build_ex_ante_contributions",
+    "build_franchise_and_league_finances",
     "build_intrinsic_valuations",
     "compute_empirical_runs_per_win",
     "compute_replacement_levels",
