@@ -36,6 +36,12 @@ Local-first IPL & T20 cricket scouting, player valuation, auction intelligence, 
   - Price-free WAR, Contribution Index & comparative monetary regime models A–E (`valuation.py`, `monetary_models.py`)
   - Independent `SOLD`-only log-price & regime-aware models, `UNSOLD` selection checks, preliminary franchise WTP & hidden-talent backtesting (`market_model.py`, `backtest.py`)
   - Research reports in [docs/research/player_valuation_and_auction_economics.md](docs/research/player_valuation_and_auction_economics.md), [docs/research/auction_data_recovery_and_completeness.md](docs/research/auction_data_recovery_and_completeness.md), and [docs/research/auction_economics_and_purse_calibration.md](docs/research/auction_economics_and_purse_calibration.md).
+- **Engine C — Franchise Intelligence** (`src/scout11/engine_c/`):
+  - Multi-stage historical squad reconstruction (`pre_auction`, `post_auction`, `final_season` across `2019–2026` with official BFF parity checks and `2019–2020` incompleteness gating, `reconstruction.py`)
+  - Pre-cutoff franchise role composition, squad strength, joint structural+quality role shortages & franchise-specific replacement levels (`intelligence.py`)
+  - Paired-CRN Monte Carlo marginal player valuation (`E[Squad After - Before]`), `4-in-XI` / `8-in-squad` overseas constraint enforcement, B3.1 Model A/D valuation without price circularity & explainable per-franchise rankings (`valuation.py`)
+  - Chronological squad-gap demand, counterfactual buyer-vs-other, and selection-aware validation (`validation.py`)
+  - Research report & figures in [docs/research/franchise_intelligence.md](docs/research/franchise_intelligence.md).
 
 - **Data Sources & Attribution**:
   - **Ball-by-ball & People Register**: [Cricsheet](https://cricsheet.org/) (licensed under [ODC-By](https://cricsheet.org/about/)).
@@ -67,7 +73,10 @@ python scripts/run_pipeline.py --engine recover-auctions --skip-download
 # 6. Run Engine B3 (Player Valuation & Auction Economics)
 python scripts/run_pipeline.py --engine valuation
 
-# 7. Run tests & statistical validation
+# 7. Run Engine C (Franchise Intelligence & Marginal Valuation)
+python scripts/run_pipeline.py --engine franchise-intelligence
+
+# 8. Run tests & statistical validation
 python -m pytest -v
 python scripts/validate_engine_a.py
 ```

@@ -162,6 +162,45 @@ Recovered directly from SHA-256 checksummed `iplt20.com` Next.js BFF API snapsho
 ### `franchise_wtp_diagnostic`
 - **Grain**: `(auction_year, model_scope)` (`12` rows across `2022–2026` + overall pooled summary) comparing preliminary buying-franchise pre-auction WTP against league-only market price predictions.
 
+## Engine C Output Tables (`data/processed/franchise_*.parquet` + `scout11.duckdb`)
+
+### `franchise_registry`
+- **Grain**: One row per canonical IPL franchise (`10` rows covering `CSK`, `DC`, `GT`, `KKR`, `LSG`, `MI`, `PBKS`, `RCB`, `RR`, `SRH` with active seasons & historical aliases).
+
+### `franchise_season_snapshots`
+- **Grain**: `(franchise_id, playing_season, snapshot_type)` (`222` snapshot headers across `2019–2026` covering `pre_auction`, `post_auction`, and `final_season` with completeness & Engine C eligibility flags).
+
+### `franchise_squad_members`
+- **Grain**: `(franchise_id, playing_season, snapshot_type, player_key)` (`4,435` reconstructed squad memberships with canonical `player_id`, `identity_confidence`, `acquisition_method`, `is_overseas`, nominal & 2024 CPI-adjusted contract price, `approx_age_at_season`, `age_provenance`, and `snapshot_date`).
+
+### `franchise_player_transactions`
+- **Grain**: Inter-snapshot / year-over-year roster state change event (`2,465` rows across `RETAINED`, `TRADED_IN`, `TRADED_OUT`, `RELEASED`, `AUCTION_BOUGHT`, `RTM_ACQUIRED`, `MID_SEASON_APPEARED_UNLISTED`).
+
+### `franchise_data_completeness`
+- **Grain**: `(franchise_id, playing_season)` (`74` rows across `2019–2026`). `2021–2026` (`58/58`) carry `complete_official_bff` with exact official post-auction parity; `2019–2020` (`16/16`) are flagged `partial_secondary_only` and excluded from pre-auction intelligence.
+
+### `franchise_role_composition`
+- **Grain**: `(franchise_id, playing_season, role_name)` (`696` rows across `58` eligible pre-auction squads × `12` functional roles). Stores nominal count, soft continuous headcount, `availability_weighted_units`, `expected_role_rar`, `top1_incumbent_rar`, `top2_incumbent_rar`, `redundancy_ratio`, `backup_dropoff_rar`, and `bowling_style_note`.
+
+### `franchise_squad_strength`
+- **Grain**: `(franchise_id, playing_season)` (`58` eligible pre-auction squads). Summarizes squad/overseas slots, opening auction purse, `projected_pre_auction_xi_rar` (respecting 4-overseas XI limit), `bench_depth_rar`, retained batting/bowling phase overs coverage (`expected_pp/mid/death_overs_coverage`), `pace_spin_split_status` (`unavailable_in_source`), and `top_3_shortages`.
+
+### `franchise_squad_gaps`
+- **Grain**: `(franchise_id, playing_season, role_name)` (`696` rows). Jointly scores structural count deficits and starter/backup RAR quality deficits into `composite_shortage_score` and `gap_severity` (`critical_shortage`, `moderate_gap`, `adequate_or_surplus`).
+
+### `franchise_replacement_levels`
+- **Grain**: `(franchise_id, playing_season, role_name)` (`696` rows). Computes `internal_incumbent_bar_rar`, `b3_league_role_repl_rar`, `franchise_effective_replacement_rar`, domestic vs overseas feasible external candidate medians/75th percentiles, and `overseas_signing_feasible`.
+
+### `franchise_player_marginal_value`
+- **Grain**: `(franchise_id, playing_season, player_id)` (`18,618` feasible candidate × franchise evaluations across `2021–2026`, `N = 1,000` paired CRN draws). Separates `standalone_b3_uncond_rar`, `xi_upgrade_rar_mean`, `depth_insurance_rar_mean`, `scarcity_mitigation_rar_mean`, `overseas_crowding_drag_rar`, `marginal_rar_{mean,sd,p10,p50,p90}`, `marginal_war_*`, B3.1 `franchise_value_2024_lakh_model_{d,a}`, `predicted_league_price_2024_lakh`, `expected_value_surplus_model_{d,a}_lakh`, `cross_franchise_rar_spread`, and realized post-auction evaluation outcomes.
+
+### `franchise_player_rankings`
+- **Grain**: `(franchise_id, playing_season, player_id)` (`18,618` rows). Adds per-franchise ranking columns (`rank_marginal_rar`, `rank_surplus_model_d`, `rank_surplus_model_a`, `rank_auction_pool_surplus_d`) and structured audit-ready `ranking_explanation` text.
+
+### `franchise_intelligence_validation`
+- **Grain**: `(validation_layer, slice_type, slice_value)` (`66` validation rows across `squad_gap_role_demand`, `counterfactual_pool_spread`, `counterfactual_buyer_vs_others`, and `realized_selection_aware_fit`, sliced overall, by mega/mini cycle, season, role, nationality, and individual franchise).
+
+
 
 
 
