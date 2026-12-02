@@ -15,7 +15,9 @@ from scout11.engine_b2.dataset import build_forecast_features
 from scout11.engine_b2.opportunity import _safe_col
 from scout11.engine_b3.audit import MODEL_VERSION_ENGINE_B3, build_auction_training_data
 from scout11.engine_b3.contribution import build_ex_ante_contributions
+from scout11.engine_b3.financial_regimes import build_franchise_and_league_finances
 from scout11.engine_b3.market_model import run_auction_price_backtest
+from scout11.engine_b3.monetary_models import build_comparative_monetary_valuations
 from scout11.engine_b3.valuation import build_intrinsic_valuations, run_valuation_sensitivity
 
 Z_80 = 1.2815515655446004
@@ -269,6 +271,11 @@ def run_engine_b3(
     # 1. Standardize historical auction & retention records + CPI/linkage audit
     auction_df = build_auction_training_data(raw_dir=r_dir, db_path=target_db)
 
+    # 1b. B3.1 Financial regimes & franchise purse accounting (2019-2026)
+    fin_res = build_franchise_and_league_finances(auction_df=auction_df, raw_dir=r_dir)
+    regimes_df = fin_res["auction_financial_regimes"]
+    franchise_df = fin_res["franchise_purse_accounting"]
+
     # 2. Layer A: Ex-ante expected contributions & replacement benchmarks (zero future leakage)
     contrib_res = build_ex_ante_contributions(
         forecast_features=forecast_features,
@@ -280,7 +287,7 @@ def run_engine_b3(
     repl_df = contrib_res["replacement_level_estimates"]
     contrib_df = contrib_res["player_contribution_valuations"]
 
-    # 3. Layer B: Intrinsic economic valuation & mandatory sensitivity sweep
+    # 3. Layer B: Intrinsic economic valuation (Model A baseline) & mandatory sensitivity sweep
     valuations_df = build_intrinsic_valuations(
         contributions_df=contrib_df,
         auction_df=auction_df,
@@ -288,21 +295,32 @@ def run_engine_b3(
     )
     sensitivity_df = run_valuation_sensitivity(valuations_df, auction_df)
 
-    # 4. Layer C: Independent auction market price model (SOLD-only log price + 2021 unsold check)
+    # 4. Layer C: Independent auction market price model (baseline + B3.1 regime-aware + franchise WTP diagnostic)
     eval_yrs_int = [int(y) for y in eval_seasons if int(y) in set(auction_df.loc[auction_df["is_valid_sold_price"], "auction_year"].unique())]
     mkt_res = run_auction_price_backtest(
         auction_df=auction_df,
         forecast_features=forecast_features,
         eval_years=eval_yrs_int or None,
+        regimes_df=regimes_df,
+        franchise_df=franchise_df,
+        contrib_df=valuations_df,
     )
 
-    # 5. Layer D: Mispricing analysis & retrospective hidden-talent backtest
+    # 5. Layer D: Mispricing analysis & retrospective hidden-talent backtest (preserves baseline B3 selection)
     d_res = build_mispricing_and_backtest(
         valuations_df=valuations_df,
         price_preds_df=mkt_res["auction_price_predictions"],
         auction_val_df=mkt_res["auction_validation"],
         n_draws=n_draws,
         seed=seed,
+    )
+
+    # 5b. B3.1 Comparative Intrinsic Monetary Valuation Models (Models A-E)
+    mon_res = build_comparative_monetary_valuations(
+        valuations_df=valuations_df,
+        auction_df=auction_df,
+        regimes_df=regimes_df,
+        price_preds_df=mkt_res["auction_price_predictions"],
     )
 
     # Combine unified valuation_validation ledger (tagging metrics consistently across Layers A/B, C, D, Sensitivity)
@@ -339,4 +357,9 @@ def run_engine_b3(
         "auction_price_predictions": mkt_res["auction_price_predictions"],
         "player_market_mispricing": d_res["player_market_mispricing"],
         "valuation_validation": validation_df,
+        "auction_financial_regimes": regimes_df,
+        "franchise_purse_accounting": franchise_df,
+        "monetary_regime_valuations": mon_res["monetary_regime_valuations"],
+        "monetary_model_comparison": mon_res["monetary_model_comparison"],
+        "franchise_wtp_diagnostic": mkt_res.get("franchise_wtp_diagnostic", pd.DataFrame()),
     }

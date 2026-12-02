@@ -211,4 +211,60 @@ def generate_engine_b3_figures(
             plt.close(fig)
             written["b3_backtest_over_time"] = p
 
+    # 9. B3.1 Financial Regimes & Comparative Monetary Conversions (Models A-E)
+    reg_df = tables.get("auction_financial_regimes", pd.DataFrame())
+    mon_comp = tables.get("monetary_model_comparison", pd.DataFrame())
+    if not reg_df.empty and not mon_comp.empty:
+        sched = mon_comp[mon_comp["comparison_scope"] == "seasonal_schedule"].copy()
+        fig, axes = plt.subplots(1, 2, figsize=(14, 5.2))
+        if not sched.empty:
+            sns.lineplot(data=sched, x="auction_year", y="lpw_2024_lakh", hue="model_key", marker="o", ax=axes[0])
+            axes[0].set_title("Implied Monetary Value per WAR Across Regimes (Models A-E)")
+            axes[0].set_ylabel("Constant 2024 INR Lakhs / +1.0 WAR")
+            axes[0].set_xlabel("Auction Year")
+        r_plot = reg_df.sort_values("auction_year").copy()
+        axes[1].plot(r_plot["auction_year"], r_plot["official_purse_per_team_lakh"] / 100.0, marker="o", label="Official Auction Purse (Cr)")
+        cap_mask = r_plot["applicable_salary_cap_per_team_lakh"].notna()
+        if cap_mask.any():
+            axes[1].plot(r_plot.loc[cap_mask, "auction_year"], r_plot.loc[cap_mask, "applicable_salary_cap_per_team_lakh"] / 100.0, marker="s", label="Total Salary Cap (Cr)")
+        axes[1].bar(r_plot["auction_year"], r_plot["realized_auction_spend_nominal_lakh"] / (r_plot["n_franchises"] * 100.0), alpha=0.28, label="Mean Auction Spend / Team (Cr)")
+        axes[1].set_title("IPL Auction Purse Ceiling vs Total Salary Cap (2019-2026)")
+        axes[1].set_ylabel("INR Crore per Franchise")
+        axes[1].set_xlabel("Auction Year")
+        axes[1].legend(fontsize=8)
+        fig.tight_layout()
+        p = output_dir / "b31_monetary_regimes_comparison.png"
+        fig.savefig(p, dpi=180)
+        plt.close(fig)
+        written["b31_monetary_regimes_comparison"] = p
+
+    # 10. B3.1 Regime-Aware Market Price Comparison by Year & Slice
+    if not val_tbl.empty:
+        mp_comp = val_tbl[
+            val_tbl["layer"].isin(["layer_c_market_price", "layer_c_market_price_b31"])
+            & val_tbl["model_name"].isin(["model_price_gbr", "model_price_regime_gbr", "model_price_regime_baseprice_gbr"])
+        ].copy()
+        if not mp_comp.empty:
+            yr_df = mp_comp[mp_comp["slice_type"] == "auction_year"].sort_values("slice_value")
+            sl_df = mp_comp[
+                ((mp_comp["slice_type"] == "auction_type") | (mp_comp["slice_type"] == "nationality") | ((mp_comp["slice_type"] == "auction_year") & (mp_comp["slice_value"] == "2025")))
+            ].copy()
+            sl_df["slice_lbl"] = np.where(sl_df["slice_value"] == "2025", "2025_mega", sl_df["slice_value"])
+            fig, axes = plt.subplots(1, 2, figsize=(14, 5.2))
+            if not yr_df.empty:
+                sns.lineplot(data=yr_df, x="slice_value", y="mae_log", hue="model_name", marker="o", ax=axes[0])
+                axes[0].set_title("Chronological Log-Price MAE: Baseline vs Regime Models")
+                axes[0].set_ylabel("Out-of-Sample Log MAE")
+                axes[0].set_xlabel("Auction Year")
+            if not sl_df.empty:
+                sns.barplot(data=sl_df, x="slice_lbl", y="spearman_rho", hue="model_name", ax=axes[1])
+                axes[1].set_title("Rank Correlation Across Auction Types, 2025 Mega & Nationality")
+                axes[1].set_ylabel("Out-of-Sample Spearman Rho")
+                axes[1].set_xlabel("Evaluation Slice")
+            fig.tight_layout()
+            p = output_dir / "b31_market_model_regime_slices.png"
+            fig.savefig(p, dpi=180)
+            plt.close(fig)
+            written["b31_market_model_regime_slices"] = p
+
     return written

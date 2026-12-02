@@ -431,12 +431,12 @@ def _run_future_projection(args: argparse.Namespace, db_path: Path) -> None:
 
 
 def _run_recover_auctions(args: argparse.Namespace, db_path: Path) -> None:
-    print("\n[SCOUT//11] Recovering & Normalizing Official IPL Auction Sources (2024-2026)")
+    print("\n[SCOUT//11] Recovering & Normalizing Official IPL Auction Sources (2021-2026)")
     if not args.skip_download:
         # Cached files are reused automatically unless --force-download is specified
         download_official_auction_sources(
-            seasons=(2024, 2025, 2026),
-            include_squads_for=(2024, 2025),
+            seasons=(2021, 2022, 2023, 2024, 2025, 2026),
+            include_squads_for=(2021, 2022, 2023, 2024, 2025, 2026),
             force=args.force_download,
         )
     if args.download_only:
@@ -444,7 +444,7 @@ def _run_recover_auctions(args: argparse.Namespace, db_path: Path) -> None:
         return
 
     rec_tables = normalize_official_auction_data(
-        seasons=(2024, 2025, 2026),
+        seasons=(2021, 2022, 2023, 2024, 2025, 2026),
         db_path=db_path if db_path.exists() else None,
     )
     if not args.no_save:
@@ -488,7 +488,7 @@ def _run_valuation(args: argparse.Namespace, db_path: Path) -> None:
     print("\n[SCOUT//11] Running Engine B3 (Player Valuation & Auction Economics)")
     if not args.no_save and (RAW_DIR / "iplt20" / "api").exists():
         rec_tables = normalize_official_auction_data(
-            seasons=(2024, 2025, 2026),
+            seasons=(2021, 2022, 2023, 2024, 2025, 2026),
             db_path=db_path if db_path.exists() else None,
         )
         written_rec = write_auction_recovery_outputs(tables=rec_tables, db_path=db_path)
@@ -511,7 +511,7 @@ def _run_valuation(args: argparse.Namespace, db_path: Path) -> None:
     val_tbl = tables.get("valuation_validation", pd.DataFrame())
     if not val_tbl.empty:
         print("\n[SCOUT//11] Engine B3 Market Price & Selection Validation:")
-        mp = val_tbl[(val_tbl["layer"].isin(["layer_c_market_price", "layer_c_sale_selection"])) & (val_tbl["slice_type"] == "overall")]
+        mp = val_tbl[(val_tbl["layer"].isin(["layer_c_market_price", "layer_c_market_price_b31", "layer_c_sale_selection"])) & (val_tbl["slice_type"] == "overall")]
         if not mp.empty:
             print(mp[["layer", "target_name", "model_name", "n_eval", "mae_log", "mae_price_lakh", "mdape", "spearman_rho", "coverage_80", "coverage_90"]].to_string(index=False))
 
@@ -524,6 +524,18 @@ def _run_valuation(args: argparse.Namespace, db_path: Path) -> None:
         sens = val_tbl[val_tbl["layer"] == "layer_b_sensitivity"]
         if not sens.empty:
             print(sens[["slice_value", "n_player_seasons", "spearman_vs_baseline", "top20_seasonal_jaccard", "mean_abs_val_shift_2024_lakh"]].to_string(index=False))
+
+    mon_comp = tables.get("monetary_model_comparison", pd.DataFrame())
+    if not mon_comp.empty:
+        print("\n[SCOUT//11] B3.1 Monetary Valuation Models (A-E) Overall Comparison:")
+        mc_ov = mon_comp[mon_comp["comparison_scope"] == "overall_model_comparison"]
+        if not mc_ov.empty:
+            print(mc_ov[["model_key", "lpw_2024_lakh", "lpw_nominal_lakh", "active_pool_mean_val_2024_lakh", "spearman_vs_model_a", "spearman_vs_actual_sold", "ht_k10_precision_pos_rar", "ht_k10_rar_per_crore"]].to_string(index=False))
+
+    fr_wtp = tables.get("franchise_wtp_diagnostic", pd.DataFrame())
+    if not fr_wtp.empty:
+        print("\n[SCOUT//11] Preliminary Franchise Pre-Auction WTP Diagnostic (2022-2026 Overall):")
+        print(fr_wtp[fr_wtp["auction_year"] == 0][["model_scope", "n_eval", "mae_log", "mae_price_lakh", "spearman_rho"]].to_string(index=False))
 
 
 def main() -> None:

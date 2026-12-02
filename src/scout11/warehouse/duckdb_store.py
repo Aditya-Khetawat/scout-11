@@ -50,6 +50,11 @@ ENGINE_B3_PARQUET_TABLES = (
     "auction_price_predictions",
     "player_market_mispricing",
     "valuation_validation",
+    "auction_financial_regimes",
+    "franchise_purse_accounting",
+    "monetary_regime_valuations",
+    "monetary_model_comparison",
+    "franchise_wtp_diagnostic",
 )
 
 AUCTION_RECOVERY_PARQUET_TABLES = (
