@@ -23,7 +23,7 @@ from scout11.engine_e.auction_state import (
 from scout11.engine_e.willingness_to_pay import (
     floor_to_ipl_bid_increment,
     next_ipl_bid_increment,
-    score_dynamic_franchise_wtp,
+    score_single_candidate_dynamic,
 )
 
 
@@ -84,11 +84,13 @@ class StructuralProxyCompetitorBidder:
         p_compete_lookup: dict[tuple[str, str], float] | None = None,
         wtp_anchor_mode: str = "calibrated_central_wtp",
         noise_scale: float = 0.28,
+        crn_draws: dict[tuple[str, str], tuple[float, float]] | None = None,
     ) -> None:
         self.calibrator = calibrator
         self.p_compete_lookup = dict(p_compete_lookup or {})
         self.wtp_anchor_mode = wtp_anchor_mode
         self.noise_scale = float(noise_scale)
+        self.crn_draws = crn_draws
 
     def get_lot_ceiling(
         self,
@@ -97,24 +99,25 @@ class StructuralProxyCompetitorBidder:
         auction_state: AuctionState,
         rng: np.random.Generator,
     ) -> tuple[bool, float, float]:
+        ck = str(lot_row["candidate_key"])
         bp = float(lot_row["base_price_lakh"])
         is_ovs = bool(lot_row["is_overseas"])
+        if self.crn_draws is not None and (ck, franchise_state.franchise_id) in self.crn_draws:
+            u_enter, z_noise_std = self.crn_draws[(ck, franchise_state.franchise_id)]
+            z_noise = z_noise_std * self.noise_scale
+        else:
+            u_enter = float(rng.random())
+            z_noise = float(rng.normal(0.0, self.noise_scale))
+
         ok, _ = franchise_state.can_bid(bp, is_overseas=is_ovs)
         if not ok:
-            # Consume identical CRN draws cleanly even when passed for slot alignment
-            _ = rng.random()
-            _ = rng.normal(0.0, 1.0)
             return False, 0.0, 0.0
 
-        # Dynamically evaluate ONLY the single candidate row against live roster & remaining purse
-        single_df = lot_row.to_frame().T.reset_index(drop=True)
-        scored = score_dynamic_franchise_wtp(
-            single_df,
+        r = score_single_candidate_dynamic(
+            lot_row,
             franchise_state.live_summary,
             self.calibrator,
-            use_static_ec_when_unchanged=False,
         )
-        r = scored.iloc[0]
 
         if self.wtp_anchor_mode == "anchor_model_e":
             base_wtp = float(r["wtp_anchor_model_e_nominal_lakh"])
@@ -124,7 +127,6 @@ class StructuralProxyCompetitorBidder:
             # Primary default reference: calibrated central WTP (never aggressive 2.90x tier)
             base_wtp = float(r["wtp_calibrated_central_nominal_lakh"])
 
-        ck = str(lot_row["candidate_key"])
         # Participation draw reflecting Stage 2 weak structural proxy uncertainty
         p_comp_base = float(self.p_compete_lookup.get((ck, franchise_state.franchise_id), 0.30))
         gap_boost = 0.25 * min(float(r["role_gap_score"]), 1.2)
@@ -132,8 +134,6 @@ class StructuralProxyCompetitorBidder:
             gap_boost += 0.35
         p_enter = float(np.clip(p_comp_base + gap_boost, 0.08, 0.92))
 
-        u_enter = float(rng.random())
-        z_noise = float(rng.normal(0.0, self.noise_scale))
         if u_enter > p_enter and not bool(
             auction_state.rules.rtm_enabled
             and str(lot_row.get("prior_season_team") or "") == franchise_state.franchise_id
@@ -168,7 +168,7 @@ def resolve_lot_ascending_auction(
         state.current_lot_idx += 1
         return {"skipped_already_acquired": ck}
 
-    lot_row = state.pool_df[state.pool_df["candidate_key"] == ck].iloc[0]
+    lot_row = state.get_lot_row(ck)
     bp = float(lot_row["base_price_lakh"])
     is_ovs = bool(lot_row["is_overseas"])
     prior_tm = str(lot_row["prior_season_team"]) if pd.notna(lot_row.get("prior_season_team")) else None

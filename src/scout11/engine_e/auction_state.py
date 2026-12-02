@@ -240,6 +240,16 @@ class AuctionState:
     unsold_keys: set[str] = field(default_factory=set)
     acquired_by_any_keys: set[str] = field(default_factory=set)
     event_log: list[dict[str, Any]] = field(default_factory=list)
+    _pool_row_cache: dict[str, pd.Series] = field(default_factory=dict, repr=False)
+
+    def get_lot_row(self, candidate_key: str) -> pd.Series:
+        ck = str(candidate_key)
+        if not self._pool_row_cache and not self.pool_df.empty:
+            for pos, (_idx, r) in enumerate(self.pool_df.iterrows()):
+                self._pool_row_cache[str(r["candidate_key"])] = self.pool_df.iloc[pos]
+        if ck not in self._pool_row_cache:
+            raise KeyError(f"Candidate '{ck}' does not exist in auction pool.")
+        return self._pool_row_cache[ck]
 
     def remaining_lots_count(self) -> int:
         return max(len(self.lot_sequence) - self.current_lot_idx, 0)
@@ -276,6 +286,7 @@ class AuctionState:
             unsold_keys=set(self.unsold_keys),
             acquired_by_any_keys=set(self.acquired_by_any_keys),
             event_log=deepcopy(self.event_log),
+            _pool_row_cache=self._pool_row_cache,
         )
 
 
@@ -325,10 +336,7 @@ def apply_sale_transaction(
     if ck in state.acquired_by_any_keys:
         raise ValueError(f"Candidate '{ck}' has already been sold in run '{state.run_id}'.")
 
-    pool_matches = state.pool_df[state.pool_df["candidate_key"] == ck]
-    if pool_matches.empty:
-        raise KeyError(f"Candidate '{ck}' does not exist in auction pool.")
-    cand_row = pool_matches.iloc[0]
+    cand_row = state.get_lot_row(ck)
 
     if winning_franchise_id not in state.franchises:
         raise KeyError(f"Franchise '{winning_franchise_id}' not in auction.")
@@ -429,10 +437,7 @@ def apply_unsold_transaction(
     ck = str(candidate_key)
     if ck in state.acquired_by_any_keys:
         raise ValueError(f"Candidate '{ck}' is already acquired and cannot go UNSOLD.")
-    pool_matches = state.pool_df[state.pool_df["candidate_key"] == ck]
-    if pool_matches.empty:
-        raise KeyError(f"Candidate '{ck}' does not exist in auction pool.")
-    cand_row = pool_matches.iloc[0]
+    cand_row = state.get_lot_row(ck)
 
     state.unsold_keys.add(ck)
     lot_idx = state.current_lot_idx

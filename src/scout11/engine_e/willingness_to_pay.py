@@ -447,6 +447,167 @@ def score_dynamic_franchise_wtp(
     return pd.concat([merged.reset_index(drop=True), wtp_cols.reset_index(drop=True)], axis=1)
 
 
+_ROLE_NAMES_ORDER = list(SQUAD_BALANCE_TARGETS.keys())
+_ROLE_COLS_ORDER = [SQUAD_BALANCE_TARGETS[r][0] for r in _ROLE_NAMES_ORDER]
+
+
+def score_single_candidate_dynamic(
+    lot_row: pd.Series | dict[str, Any],
+    live_state: dict[str, Any],
+    calibrator: dict[str, Any],
+) -> dict[str, Any]:
+    """Fast scalar/NumPy equivalent of `score_dynamic_franchise_wtp` for 1 lot (exact formula parity)."""
+    rem_slots = int(live_state["remaining_slots"])
+    rem_ovs = int(live_state["remaining_overseas_slots"])
+    h_xi = float(live_state["h_xi_11"])
+    h_ovs4 = float(live_state["h_ovs_4"])
+    role_gaps: dict[str, float] = live_state["role_gaps"]
+
+    uncond_rar = float(lot_row.get("uncond_total_rar_mean", -3.0) if lot_row.get("uncond_total_rar_mean") is not None else -3.0)
+    if not np.isfinite(uncond_rar):
+        uncond_rar = -3.0
+    uncond_sd = float(lot_row.get("uncond_total_rar_sd", 8.0) if lot_row.get("uncond_total_rar_sd") is not None else 8.0)
+    if not np.isfinite(uncond_sd):
+        uncond_sd = 8.0
+    p_app_raw = float(lot_row.get("prob_appear_mean", 0.15) if lot_row.get("prob_appear_mean") is not None else 0.15)
+    p_app = float(np.clip(p_app_raw if np.isfinite(p_app_raw) else 0.15, 0.02, 0.99))
+    is_ovs = bool(lot_row.get("is_overseas", False))
+    is_wk = bool(lot_row.get("is_wicketkeeper", False))
+    cond_ovs = float(lot_row.get("cond_overs_mean", 0.0) if lot_row.get("cond_overs_mean") is not None else 0.0)
+    if not np.isfinite(cond_ovs):
+        cond_ovs = 0.0
+
+    best_gap_score = -1.0
+    best_role = _ROLE_NAMES_ORDER[0]
+    sum_gap_score = 0.0
+    for r_name, col in zip(_ROLE_NAMES_ORDER, _ROLE_COLS_ORDER):
+        w_val = 1.0 if (col == "is_wicketkeeper" and is_wk) else (0.0 if col == "is_wicketkeeper" else float(lot_row.get(col, 0.0) or 0.0))
+        if not np.isfinite(w_val):
+            w_val = 0.0
+        wg = w_val * float(role_gaps.get(r_name, 0.0))
+        sum_gap_score += wg
+        if wg > best_gap_score:
+            best_gap_score = wg
+            best_role = r_name
+
+    sq_size = int(live_state["squad_size"])
+    n_ovs = int(live_state["overseas_count"])
+    vacancy_mult = 0.85 if sq_size < 11 else float(np.clip(0.35 + 0.55 * best_gap_score, 0.25, 0.90))
+    eff_hurdle = max(h_xi, h_ovs4) if (is_ovs and n_ovs >= 4) else h_xi
+    ovs_drag = max(0.0, h_ovs4 - h_xi) * 0.45 * p_app if (is_ovs and n_ovs >= 4) else 0.0
+
+    bowl_boost = 0.25 if (cond_ovs >= 10.0 and int(live_state["viable_bowlers_count"]) < 6) else 0.0
+    wk_boost = 0.35 if (is_wk and role_gaps.get("wicketkeeper", 0.0) >= 0.4) else 0.0
+    z_hurdle = (uncond_rar - eff_hurdle) / max(uncond_sd * 0.75, 4.0) + bowl_boost + wk_boost
+    p_xi_live = float(np.clip(0.10 + 0.85 / (1.0 + np.exp(-z_hurdle)) * max(p_app, 0.35), 0.04, 0.96))
+
+    xi_upgrade = p_xi_live * max(0.0, uncond_rar - eff_hurdle) + vacancy_mult * max(0.0, best_gap_score) * 4.5
+    depth_ins = 0.20 * max(0.0, uncond_rar + 3.0) * (1.0 - 0.5 * p_xi_live)
+    scarcity_bonus = (6.0 * best_gap_score + 2.5 * min(sum_gap_score, 1.5)) * max(p_app, 0.20)
+    eligible_slot = (rem_slots >= 1) and ((not is_ovs) or (rem_ovs >= 1))
+
+    mrar = round(float(xi_upgrade + depth_ins + scarcity_bonus - ovs_drag), 3) if eligible_slot else 0.0
+    msd = round(float(np.sqrt((p_xi_live * uncond_sd) ** 2 + 12.0)), 3) if eligible_slot else 0.0
+    mrar_p25 = round(mrar - 0.6745 * msd, 3)
+
+    cpi_f = max(float(lot_row.get("cpi_inflation_factor_2024", 1.0) or 1.0), 0.1)
+    bp_nom = float(lot_row.get("base_price_lakh", 30.0) or 30.0)
+    bp_2024 = bp_nom * cpi_f
+    rpw = max(float(lot_row.get("runs_per_win", 75.0) or 75.0), 1.0)
+    lpw_d = float(lot_row.get("lpw_2024_model_d", 2200.0) or 2200.0)
+    lpw_e = float(lot_row.get("lpw_2024_model_e", 500.0) or 500.0)
+    need_slots = max(int(live_state["remaining_min_required"]), int(live_state["remaining_slots"]) * 0.5, 1.0)
+    p_need_2024 = float(live_state["remaining_purse_lakh"]) * cpi_f / float(need_slots)
+    lg_mean_2024 = float(calibrator.get("league_mean_purse_per_need_2024") or p_need_2024 or 250.0)
+    gap_r = round(float(best_gap_score), 4)
+    scarcity_m = 1.0 + 0.25 * float(np.clip(gap_r, 0.0, 1.2))
+    liq_r = float(np.clip(p_need_2024 / max(lg_mean_2024, 50.0), 0.55, 1.35))
+
+    mwar_pos = max(mrar, 0.0) / rpw
+    anch_d_24 = max(bp_2024, bp_2024 + mwar_pos * lpw_d * liq_r * scarcity_m)
+    anch_e_24 = max(bp_2024, bp_2024 + mwar_pos * lpw_e * (1.0 + 0.20 * float(np.clip(gap_r, 0.0, 1.2))))
+
+    is_mega_num = 1.0 if str(lot_row.get("auction_type", "mini")) == "mega" else 0.0
+    is_proj_num = 1.0 if bool(lot_row.get("is_rankable_cricketing", True)) else 0.0
+    bcap = float(live_state["budget_max_bid_lakh"])
+
+    if calibrator["model"] is None:
+        central_24 = anch_e_24
+        cons_24 = max(bp_2024, central_24 * 0.50)
+        aggr_24 = max(central_24, central_24 * 2.00)
+        sd_mult = 0.60
+    else:
+        mwar_p25 = max(mrar_p25, 0.0) / rpw
+        anch_d_p25 = max(bp_2024, bp_2024 + mwar_p25 * lpw_d * liq_r * scarcity_m)
+        anch_e_p25 = max(bp_2024, bp_2024 + mwar_p25 * lpw_e * (1.0 + 0.20 * float(np.clip(gap_r, 0.0, 1.2))))
+        X_pair = np.array(
+            [
+                [
+                    np.log1p(max(anch_d_24, 1.0)),
+                    np.log1p(max(anch_e_24, 1.0)),
+                    np.log1p(max(bp_2024, 1.0)),
+                    np.log1p(max(p_need_2024, 10.0)),
+                    float(np.clip(gap_r, 0.0, 1.5)),
+                    is_mega_num,
+                    float(is_ovs),
+                    is_proj_num,
+                ],
+                [
+                    np.log1p(max(anch_d_p25, 1.0)),
+                    np.log1p(max(anch_e_p25, 1.0)),
+                    np.log1p(max(bp_2024, 1.0)),
+                    np.log1p(max(p_need_2024, 10.0)),
+                    float(np.clip(gap_r, 0.0, 1.5)),
+                    is_mega_num,
+                    float(is_ovs),
+                    is_proj_num,
+                ],
+            ],
+            dtype=float,
+        )
+        preds = calibrator["model"].predict(calibrator["scaler"].transform(X_pair))
+        pred_log = float(np.clip(preds[0], np.log1p(bp_2024), np.log1p(2800.0)))
+        log_cons = float(np.clip(preds[1], np.log1p(bp_2024), pred_log))
+        central_24 = max(bp_2024, float(np.expm1(pred_log)))
+        z_lo = float(calibrator.get("q_lo10_abs", 0.70))
+        z_hi = float(calibrator.get("q_hi90_pos", 0.65))
+        cons_24 = max(bp_2024, float(np.expm1(max(np.log1p(bp_2024), min(log_cons, pred_log) - 0.50 * z_lo))))
+        aggr_24 = max(central_24, float(np.expm1(min(np.log1p(3000.0), pred_log + z_hi))))
+        sd_mult = float(np.clip(np.exp(0.5 * (z_lo + z_hi)) - 1.0, 0.25, 1.50))
+
+    central_nom = central_24 / cpi_f if eligible_slot else 0.0
+    cons_nom = cons_24 / cpi_f if eligible_slot else 0.0
+    aggr_nom = aggr_24 / cpi_f if eligible_slot else 0.0
+    anch_d_nom = anch_d_24 / cpi_f if eligible_slot else 0.0
+    anch_e_nom = anch_e_24 / cpi_f if eligible_slot else 0.0
+    max_bid_nom = (
+        floor_to_ipl_bid_increment(min(central_nom, bcap), min_floor_lakh=bp_nom)
+        if (eligible_slot and bcap >= bp_nom)
+        else 0.0
+    )
+
+    return {
+        "eligible_slot": eligible_slot,
+        "best_gap_role": best_role,
+        "role_gap_score": gap_r,
+        "marginal_rar_mean": mrar,
+        "marginal_rar_sd": msd,
+        "marginal_rar_p25": mrar_p25,
+        "xi_upgrade_rar": round(float(xi_upgrade), 3) if eligible_slot else 0.0,
+        "depth_insurance_rar": round(float(depth_ins), 3) if eligible_slot else 0.0,
+        "scarcity_mitigation_rar": round(float(scarcity_bonus), 3) if eligible_slot else 0.0,
+        "overseas_crowding_drag_rar": round(float(ovs_drag), 3) if eligible_slot else 0.0,
+        "wtp_anchor_model_d_nominal_lakh": round(anch_d_nom, 2),
+        "wtp_anchor_model_e_nominal_lakh": round(anch_e_nom, 2),
+        "wtp_calibrated_central_nominal_lakh": round(central_nom, 2),
+        "wtp_conservative_nominal_lakh": round(cons_nom, 2),
+        "wtp_aggressive_nominal_lakh": round(aggr_nom, 2),
+        "budget_max_bid_nominal_lakh": round(bcap, 2),
+        "max_rational_bid_nominal_lakh": max_bid_nom,
+        "wtp_uncertainty_sd_pct": round(sd_mult, 3),
+    }
+
+
 def calibrate_and_score_wtp_oos(bundle: EngineEPreAuctionBundle) -> WTPBundle:
     """Chronologically calibrate (< auction_year) and score pre-auction WTP across all franchise-seasons."""
     seasons = sorted(bundle.seasons)

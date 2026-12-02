@@ -1,9 +1,10 @@
 """Engine E: Auction Strategy & Decision Intelligence for SCOUT//11.
 
-Stages 2 & 3 public API cover pre-simulation models (candidate pool separation,
+Stages 2–4 public API cover pre-simulation models (candidate pool separation,
 dynamic WTP anchored on B3.1 Models D & E, structural-proxy competitor demand,
-two-stage OOS clearing-price models) and auction-room mechanics (dynamic auction
-state, season-exact regulations & RTM, discrete bid increments, and CRN simulator).
+two-stage OOS clearing-price models), auction-room mechanics (dynamic state,
+season-exact rules & RTM, discrete increments, reconciliation, CRN simulator),
+and Stage 4 paired strategy policies & diagnostics.
 """
 
 from scout11.engine_e.auction_simulator import (
@@ -37,6 +38,19 @@ from scout11.engine_e.competitor_demand import (
     CompetitorDemandBundle,
     estimate_competitor_demand_oos,
 )
+from scout11.engine_e.policies import (
+    ALL_STAGE4_POLICIES,
+    BASELINE_POLICIES,
+    STRATEGIC_POLICIES,
+    PolicyAuctionAgent,
+    PolicyDecision,
+    PolicyEvaluationContext,
+    evaluate_auction_policy,
+)
+from scout11.engine_e.policy_evaluation import (
+    Stage4EvaluationBundle,
+    run_paired_policy_evaluation,
+)
 from scout11.engine_e.reconciliation import (
     audit_simulation_event_invariants,
     build_candidate_reconciliation_table,
@@ -48,18 +62,26 @@ from scout11.engine_e.willingness_to_pay import (
     floor_to_ipl_bid_increment,
     next_ipl_bid_increment,
     score_dynamic_franchise_wtp,
+    score_single_candidate_dynamic,
 )
 
 __all__ = [
+    "ALL_STAGE4_POLICIES",
+    "BASELINE_POLICIES",
     "MODEL_VERSION_ENGINE_E",
+    "STRATEGIC_POLICIES",
     "AuctionState",
     "BiddingAgent",
     "ClearingPriceBundle",
     "CompetitorDemandBundle",
     "DeterministicCeilingBidder",
     "FranchiseAuctionState",
+    "PolicyAuctionAgent",
+    "PolicyDecision",
+    "PolicyEvaluationContext",
     "SeasonAuctionRules",
     "SimulationRunResult",
+    "Stage4EvaluationBundle",
     "StructuralProxyCompetitorBidder",
     "WTPBundle",
     "apply_sale_transaction",
@@ -71,6 +93,7 @@ __all__ = [
     "calibrate_and_score_wtp_oos",
     "compute_dynamic_player_franchise_marginal_rar",
     "estimate_competitor_demand_oos",
+    "evaluate_auction_policy",
     "fit_and_predict_clearing_models",
     "floor_to_ipl_bid_increment",
     "initialize_auction_state_from_bundle",
@@ -78,6 +101,8 @@ __all__ = [
     "load_season_official_pool",
     "next_ipl_bid_increment",
     "resolve_lot_ascending_auction",
+    "run_paired_policy_evaluation",
     "run_sequential_auction",
     "score_dynamic_franchise_wtp",
+    "score_single_candidate_dynamic",
 ]
