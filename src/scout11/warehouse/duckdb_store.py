@@ -89,6 +89,10 @@ ENGINE_D_PARQUET_TABLES = (
     "squad_optimisation_sensitivity",
 )
 
+ENGINE_E_RECONCILIATION_TABLES = (
+    "auction_candidate_reconciliation",
+)
+
 
 def build_duckdb_warehouse(
     processed_dir: Path | None = None,
@@ -323,6 +327,15 @@ def write_engine_d_outputs(
 ) -> dict[str, Path]:
     """Persist Engine D (Squad Construction & Optimisation) Parquet tables and refresh DuckDB views."""
     return _write_engine_parquet_views(tables, ENGINE_D_PARQUET_TABLES, processed_dir, db_path)
+
+
+def write_engine_e_outputs(
+    tables: dict[str, pd.DataFrame],
+    processed_dir: Path | None = None,
+    db_path: Path | None = None,
+) -> dict[str, Path]:
+    """Persist Engine E Parquet tables and refresh DuckDB views."""
+    return _write_engine_parquet_views(tables, ENGINE_E_RECONCILIATION_TABLES, processed_dir, db_path)
 
 
 def _write_engine_parquet_views(
